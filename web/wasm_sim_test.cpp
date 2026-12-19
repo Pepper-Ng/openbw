@@ -2822,6 +2822,35 @@ static void culling_mission_cases(data_loading::data_files_loader<>& load_data_f
 	}
 }
 
+static void zerg_campaign_storm_check(state& st, int templar_owner) {
+	state_functions functions(st);
+	unit_t* templar = nullptr;
+	for (unit_t* unit : ptr(st.player_units[templar_owner])) if (functions.unit_is(unit, UnitTypes::Protoss_High_Templar) && !functions.unit_dying(unit)) {
+		if (!templar || unit->sprite->position.y > templar->sprite->position.y) templar = unit;
+	}
+	std::array<unit_t*, 2> targets{};
+	for (unit_t* unit : ptr(st.player_units[3])) if (functions.unit_is(unit, UnitTypes::Zerg_Overlord) && !functions.unit_dying(unit)) {
+		if (!targets.front()) targets.front() = unit;
+		else { targets.back() = unit; break; }
+	}
+	const auto* tech = functions.get_tech_type(TechTypes::Psionic_Storm);
+	require(templar && targets.back() && functions.unit_can_use_tech(templar, tech), "original High Templar with authored Storm research has two original Overlords to engage");
+	functions.move_unit(targets.front(), templar->sprite->position + xy(-24, 152));
+	functions.move_unit(targets.back(), templar->sprite->position + xy(24, 152));
+	bool storm_hit = false, paid = false;
+	for (int tick = 0; tick != 128 && !storm_hit; ++tick) {
+		for (unit_t* target : targets) {
+			target->defensive_matrix_hp = fp8::integer(64000);
+			target->defensive_matrix_timer = 250;
+		}
+		fp8 energy = templar->energy;
+		functions.next_frame();
+		if (energy - templar->energy >= fp8::integer(tech->energy_cost - 1)) paid = true;
+		storm_hit = targets.front()->storm_timer && targets.back()->storm_timer;
+	}
+	require(storm_hit && paid, "the original High Templar pays for native Psionic Storm and hits both Overlords");
+}
+
 static void eye_for_eye_mission_cases(data_loading::data_files_loader<>& load_data_file, const char* map_file) {
 	for (int scenario = 0; scenario != 11; ++scenario) {
 		game_player player(load_data_file);
@@ -2950,7 +2979,7 @@ static void eye_for_eye_mission_cases(data_loading::data_files_loader<>& load_da
 }
 
 static void invasion_aiur_mission_cases(data_loading::data_files_loader<>& load_data_file, const char* map_file) {
-	for (int scenario = 0; scenario != 8; ++scenario) {
+	for (int scenario = 0; scenario != 9; ++scenario) {
 		game_player player(load_data_file);
 		data_loading::mpq_file<> map_loader(map_file);
 		game_load_functions loader(player.st());
@@ -3034,6 +3063,8 @@ static void invasion_aiur_mission_cases(data_loading::data_files_loader<>& load_
 			for (unit_t* unit : victims) functions.kill_unit(unit);
 			for (int tick = 0; tick != 128 && !st.players[3].victory_state; ++tick) step();
 			require(st.players[3].victory_state == 2, "the original whole-human-force loss reaches mission-9 defeat");
+		} else if (scenario == 8) {
+			zerg_campaign_storm_check(st, 4);
 		} else {
 			functions.move_unit(drone, xy(1792, 2912));
 			functions.issue_order(drone, false, functions.get_order_type(Orders::Move), {xy(1872, 2912), nullptr});
@@ -7997,6 +8028,11 @@ int main(int argc, char** argv) {
 			state_functions functions(st);
 			st.strict_triggers = true;
 			require(st.players[3].controller == player_t::controller_occupied && st.players[3].race == race_t::zerg && st.unit_counts[3][UnitTypes::Zerg_Drone] == 4 && st.unit_counts[3][UnitTypes::Zerg_Zergling] == 6 && st.unit_counts[3][UnitTypes::Zerg_Hydralisk] == 2 && st.unit_counts[3][UnitTypes::Zerg_Overlord] == 3 && st.unit_counts[3][UnitTypes::Zerg_Hatchery] == 1 && !st.unit_counts[3][UnitTypes::Hero_Infested_Kerrigan], "The Invasion of Aiur retains its original human slot, base and force without granting Kerrigan");
+			const unit_t* carrier = nullptr;
+			for (const unit_t* unit : ptr(st.player_units[4])) if (functions.unit_is_carrier(unit)) { carrier = unit; break; }
+			require(carrier && !functions.unit_interceptor_count(carrier), "the original Orange Carrier starts with an empty hangar");
+			unit_id carrier_id = functions.get_unit_id(carrier);
+			xy carrier_start = carrier->sprite->position;
 			for (int tick = 0; tick != 64; ++tick) functions.next_frame();
 			require(st.current_minerals[3] == 750 && st.current_gas[3] == 750 && !st.players[3].victory_state && st.campaign_ai[2].town_active && !st.campaign_ai[0].town_active && !st.campaign_ai[3].town_active && !st.campaign_ai[6].town_active && st.campaign_ai_scripts.size() == 1 && !st.trigger_switches[10] && !st.trigger_switches[11], "The Invasion of Aiur retains original resources and the initial Teal town without running town AI for rescuable or neutral force members");
 			unit_t* scout_target = nullptr;
@@ -8007,26 +8043,36 @@ int main(int argc, char** argv) {
 			require(scout_target, "original Overlord activates the Orange combat-observation programs");
 			functions.move_unit(scout_target, xy(2048, 2624));
 			functions.issue_order(scout_target, false, functions.get_order_type(Orders::Move), {xy(2048, 2752), nullptr});
-			bool teal_ground_fire = false, orange_ground_fire = false, orange_air_fire = false;
+			bool teal_ground_fire = false, orange_scarab = false, orange_interceptor = false, orange_scout_fire = false;
+			int peak_teal_zealots = 0;
 			int combat_budget = 4500 + 500 + 3 * (1500 + 500 + 180 * 15) + 2 * st.game->map_width + 5 * functions.get_unit_type(UnitTypes::Protoss_Scout)->build_time;
-			for (int tick = 0; tick != combat_budget && !(teal_ground_fire && orange_ground_fire && orange_air_fire); ++tick) {
+			for (int tick = 0; tick != combat_budget && !(teal_ground_fire && orange_scarab && orange_interceptor && orange_scout_fire && peak_teal_zealots >= 2); ++tick) {
 				for (unit_t* unit : ptr(st.player_units[3])) {
 					unit->defensive_matrix_hp = fp8::integer(64000);
 					unit->defensive_matrix_timer = 250;
 					if (functions.ut_building(unit) && !functions.unit_dying(unit)) functions.set_unit_hp(unit, unit->unit_type->hitpoints);
 				}
 				functions.next_frame();
+				int teal_zealots = 0;
 				for (int owner : {2, 4}) for (unit_id id : st.campaign_ai[owner].attacking) {
 					unit_t* unit = functions.get_unit(id);
 					if (!unit || functions.unit_dying(unit) || functions.us_hidden(unit)) continue;
-					if (!unit->ground_weapon_cooldown && !unit->air_weapon_cooldown) continue;
-					if (owner == 2 && !functions.u_flying(unit)) teal_ground_fire = true;
-					if (owner == 4 && !functions.u_flying(unit)) orange_ground_fire = true;
-					if (owner == 4 && functions.u_flying(unit)) orange_air_fire = true;
+					bool fired = unit->ground_weapon_cooldown || unit->air_weapon_cooldown;
+					if (owner == 2) {
+						if (functions.unit_is(unit, UnitTypes::Protoss_Zealot)) ++teal_zealots;
+						if (!functions.u_flying(unit) && fired) teal_ground_fire = true;
+					} else {
+						if (functions.unit_is_reaver(unit) && unit->reaver.outside_count) orange_scarab = true;
+						if (id == carrier_id && unit->carrier.outside_count && functions.xy_length(unit->sprite->position - carrier_start) > 32) orange_interceptor = true;
+						if (functions.unit_is(unit, UnitTypes::Protoss_Scout) && fired) orange_scout_fire = true;
+					}
 				}
+				peak_teal_zealots = std::max(peak_teal_zealots, teal_zealots);
 			}
-			require(teal_ground_fire && orange_ground_fire && orange_air_fire && st.trigger_switches[11], "original Zer9 and contact-gated Z9ro ground/air parties fire native weapons at authored waits and funding");
-			printf("The Invasion of Aiur original Teal/Orange ground and air attacks passed.\n");
+			require(teal_ground_fire && peak_teal_zealots >= 2, "original Teal Zealot attacks grow beyond the first one-unit wave");
+			if (!(orange_interceptor && orange_scout_fire && orange_scarab)) printf("Orange combat at frame %d: Scarab=%d Interceptor=%d Scout=%d\n", st.current_frame, orange_scarab, orange_interceptor, orange_scout_fire);
+			require(st.trigger_switches[11] && orange_interceptor && orange_scout_fire && orange_scarab, "original Orange attack parties launch Scarabs and Interceptors and fire Scout weapons");
+			printf("The Invasion of Aiur original Teal Zealot and Orange Reaver, Carrier and Scout attacks passed.\n");
 			invasion_aiur_mission_cases(load_data_file, map_file);
 			printf("The Invasion of Aiur original initialization passed.\n");
 			return 0;
@@ -8045,14 +8091,20 @@ int main(int argc, char** argv) {
 				functions.next_frame();
 			}
 			require(st.current_minerals[3] == 350 && st.current_gas[3] == 350 && !st.players[3].victory_state && st.campaign_ai[1].town_active && st.campaign_ai[2].town_active && st.campaign_ai_scripts.size() == 2 && !st.campaign_ai[3].town_active, "Eye for an Eye retains original resources and both Protoss town programs without human AI substitution");
+			bool reaver_stocked = false;
+			for (int owner : {1, 2}) for (const unit_t* unit : ptr(st.player_units[owner])) {
+				if (functions.unit_is_reaver(unit) && functions.unit_scarab_count(unit)) reaver_stocked = true;
+			}
+			require(reaver_stocked, "an original Eye for an Eye computer Reaver produces native Scarabs");
+			require(!st.tech_researched[1][TechTypes::Psionic_Storm], "Eye for an Eye Templar do not start with Storm researched");
 			while (st.current_frame < 90 * 16 + 128) {
 				for (unit_t* unit : ptr(st.player_units[3])) { unit->defensive_matrix_hp = fp8::integer(64000); unit->defensive_matrix_timer = 250; }
 				functions.next_frame();
 			}
 			require(st.unit_counts[1][(UnitTypes)74] > 0, "the original first escape timer creates a classic Dark Templar actor");
-			bool ground_fire = false, air_fire = false;
-			int combat_budget = 12502 + 4 * (500 + 180 * 15) + 2 * functions.get_unit_type(UnitTypes::Protoss_Scout)->build_time;
-			for (int tick = 0; tick != combat_budget && !(ground_fire && air_fire); ++tick) {
+			bool ground_fire = false, air_fire = false, scarab_launch = false;
+			int combat_deadline = 31002 + 5 * (180 * 15) + 2 * st.game->map_width;
+			while (st.current_frame < combat_deadline && !(ground_fire && air_fire && scarab_launch && st.tech_researched[1][TechTypes::Psionic_Storm])) {
 				for (unit_t* unit : ptr(st.player_units[3])) {
 					unit->defensive_matrix_hp = fp8::integer(64000);
 					unit->defensive_matrix_timer = 250;
@@ -8065,14 +8117,16 @@ int main(int argc, char** argv) {
 				for (unit_id id : st.campaign_ai[2].attacking) {
 					unit_t* unit = functions.get_unit(id);
 					if (!unit || functions.unit_dying(unit) || functions.us_hidden(unit)) continue;
+					if (functions.unit_is_reaver(unit) && unit->reaver.outside_count) scarab_launch = true;
 					if (unit->ground_weapon_cooldown || unit->air_weapon_cooldown) {
-						if (functions.u_flying(unit)) air_fire = true;
-						else ground_fire = true;
+						if (functions.unit_is(unit, UnitTypes::Protoss_Scout)) air_fire = true;
+						if (!functions.u_flying(unit)) ground_fire = true;
 					}
 				}
 			}
-			require(ground_fire && air_fire, "original Zer8 ground and Scout parties fire native weapons at authored timing without extra funding");
-			printf("Eye for an Eye original Protoss ground and air attacks passed.\n");
+			require(ground_fire && air_fire && scarab_launch, "original Zer8 parties use native ground weapons, Scout attacks and Scarabs at authored timing without extra funding");
+			zerg_campaign_storm_check(st, 1);
+			printf("Eye for an Eye original Protoss ground, Scout, Reaver and Storm attacks passed.\n");
 			eye_for_eye_mission_cases(load_data_file, map_file);
 			printf("Eye for an Eye original initialization and first Dark Templar escape startup passed.\n");
 			return 0;

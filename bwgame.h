@@ -2442,6 +2442,18 @@ struct state_functions {
 		} else return false;
 	}
 
+	bool train_fighter(unit_t* unit) {
+		const unit_type_t* fighter = nullptr;
+		if (unit_is_carrier(unit)) fighter = get_unit_type(UnitTypes::Protoss_Interceptor);
+		else if (unit_is_reaver(unit)) fighter = get_unit_type(UnitTypes::Protoss_Scarab);
+		if (!fighter || !unit_can_build(unit, fighter) || !build_queue_push(unit, fighter)) return false;
+		if (unit->secondary_order_state != 2) {
+			unit->secondary_order_type = nullptr;
+			set_secondary_order(unit, get_order_type(Orders::TrainFighter));
+		}
+		return true;
+	}
+
 	void refund_unit_costs(int owner, unit_type_autocast unit_type) {
 		st.current_minerals[owner] += unit_type->mineral_cost;
 		st.current_gas[owner] += unit_type->gas_cost;
@@ -19709,7 +19721,9 @@ struct state_functions {
 			if (region != ~(size_t)0 && get_region_at(enemy->sprite->position)->index != region) return false;
 			for (unit_id id : party) {
 				unit_t* unit = get_unit(id);
-				if (unit && !unit_dying(unit) && unit->owner == owner && unit_target_weapon(unit, enemy) && (u_flying(unit) || is_reachable(unit, enemy) || allow_transport)) return true;
+				if (!unit || unit_dying(unit) || unit->owner != owner) continue;
+				bool armed = unit_target_weapon(unit, enemy) || unit_is_carrier(unit) || (unit_is_reaver(unit) && !u_flying(enemy));
+				if (armed && (u_flying(unit) || is_reachable(unit, enemy) || allow_transport)) return true;
 			}
 			return false;
 		};
@@ -20097,11 +20111,56 @@ struct state_functions {
 		return true;
 	}
 
+	void try_campaign_ai_storm(unit_t* unit) {
+		if (unit->spell_cooldown || u_order_not_interruptible(unit) || u_iscript_nobrk(unit)) return;
+		switch (unit->order_type->id) {
+		case Orders::Guard: case Orders::PlayerGuard: case Orders::ComputerAI: case Orders::Nothing:
+		case Orders::Move: case Orders::AttackMove: case Orders::Patrol: case Orders::HoldPosition: break;
+		default: return;
+		}
+		const auto* order = get_order_type(Orders::CastPsionicStorm);
+		if (unit->energy < fp8::integer(get_tech_type(order->tech_type)->energy_cost)) return;
+		const auto* weapon = get_weapon_type(order->weapon);
+		int range = weapon_max_range(unit, weapon), radius = weapon->outer_splash_radius;
+		auto affected = [&](const unit_t* target) {
+			return !unit_dying(target) && !us_hidden(target) && !ut_turret(target) && !u_invincible(target) && !target->stasis_timer && weapon_can_target_unit(weapon, target);
+		};
+		int best_score = 1;
+		xy best{};
+		for (const unit_t* target : find_units_noexpand(square_at(unit->sprite->position, range))) {
+			if (!affected(target) || !unit_target_is_enemy(unit, target) || !unit_can_see_target(unit, target)) continue;
+			xy position = target->sprite->position;
+			if (xy_length(position - unit->sprite->position) > range) continue;
+			int score = 0;
+			for (const unit_t* nearby : find_units(square_at(position, radius))) {
+				if (!affected(nearby) || unit_distance_to(nearby, position) > radius) continue;
+				if (!unit_target_is_enemy(unit, nearby)) --score;
+				else if (unit_can_see_target(unit, nearby)) ++score;
+			}
+			if (score <= best_score) continue;
+			bool overlap = false;
+			for (const unit_t* caster : ptr(st.player_units[unit->owner])) {
+				if (caster->order_type == order && xy_length(caster->order_target.pos - position) <= radius) overlap = true;
+			}
+			for (const bullet_t* bullet : ptr(st.active_bullets)) {
+				if (bullet->weapon_type == weapon && xy_length(bullet->sprite->position - position) <= radius) overlap = true;
+			}
+			if (!overlap) { best = position; best_score = score; }
+		}
+		if (best_score == 1) return;
+		const auto* previous = unit->order_type;
+		order_target_t destination{unit->order_target.pos, unit->order_target.unit};
+		issue_order(unit, false, order, {best, nullptr});
+		if (previous->id == Orders::Move || previous->id == Orders::AttackMove || previous->id == Orders::Patrol) queue_order_back(unit, previous, destination);
+	}
+
 	void progress_campaign_ai_combat(int owner) {
 		if (st.current_frame % 8 || st.players[owner].controller != player_t::controller_computer_game) return;
 		for (unit_t* unit : ptr(st.player_units[owner])) {
 			if (unit_dying(unit) || ut_turret(unit) || unit_is_disabled(unit) || us_hidden(unit) || !u_completed(unit) || u_hallucination(unit)) continue;
-			if (unit_is_marine(unit) || unit_is_firebat(unit)) {
+			if (unit_is_carrier(unit) || unit_is_reaver(unit)) {
+				if (unit->build_queue.empty()) train_fighter(unit);
+			} else if (unit_is_marine(unit) || unit_is_firebat(unit)) {
 				unit_t* target = unit->order_target.unit ? unit->order_target.unit : unit->auto_target_unit;
 				try_campaign_ai_stim(unit, target);
 			} else if (unit_is_wraith(unit)) {
@@ -20121,7 +20180,8 @@ struct state_functions {
 				if (xy_length(unit->order_target.pos - unit->sprite->position) > unit_sight_range(unit) * 2) continue;
 				unit->energy -= cost;
 				set_secondary_order(unit, get_order_type(Orders::Cloak));
-			} else if (unit_can_use_tech(unit, get_tech_type(TechTypes::Yamato_Gun))) try_campaign_ai_yamato(unit);
+			} else if (unit_can_use_tech(unit, get_tech_type(TechTypes::Psionic_Storm))) try_campaign_ai_storm(unit);
+			else if (unit_can_use_tech(unit, get_tech_type(TechTypes::Yamato_Gun))) try_campaign_ai_yamato(unit);
 			else if (unit_is_tank(unit)) try_campaign_ai_siege(unit);
 			else if (unit_is(unit, UnitTypes::Zerg_Lurker)) try_campaign_ai_lurker(unit);
 		}

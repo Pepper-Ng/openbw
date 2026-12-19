@@ -948,18 +948,7 @@ struct action_functions: state_functions {
 	bool action_train_fighter(int owner) {
 		bool retval = false;
 		for (unit_t* u : selected_units(owner)) {
-			if (u->owner != owner) continue;
-			const unit_type_t* build_type = nullptr;
-			if (unit_is_carrier(u)) build_type = get_unit_type(UnitTypes::Protoss_Interceptor);
-			else if (unit_is_reaver(u)) build_type = get_unit_type(UnitTypes::Protoss_Scarab);
-			if (!build_type) continue;
-			if (!unit_can_build(u, build_type)) continue;
-			if (!build_queue_push(u, build_type)) continue;
-			if (u->secondary_order_state != 2) {
-				u->secondary_order_type = nullptr;
-				set_secondary_order(u, get_order_type(Orders::TrainFighter));
-			}
-			retval = true;
+			if (u->owner == owner && train_fighter(u)) retval = true;
 		}
 		return retval;
 	}
