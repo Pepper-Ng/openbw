@@ -545,7 +545,7 @@
   #mission-briefing { position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column; overflow: auto;
     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
       max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-    box-sizing: border-box; background: rgba(5, 12, 16, .96); color: #e2e8f0; }
+    box-sizing: border-box; background: rgba(5, 12, 16, .76); color: #e2e8f0; }
   .briefing-content { width: min(100%, calc(720px * var(--dialogue-scale)), calc((100vw - 48px) * var(--dialogue-scale)));
     margin: auto; min-width: 0; flex: 0 0 auto; }
   #briefing-title { font-size: clamp(17px, calc(24px * var(--dialogue-scale)), 32px); margin: 0 0 calc(12px * var(--dialogue-scale)); }
@@ -954,6 +954,8 @@
 <body>
 <div id="wrap"><canvas id="screen" width="1280" height="800"></canvas></div>
 <div id="resources"></div>
+<div id="play-metrics" hidden></div>
+<div id="play-shortcuts" hidden></div>
 <div id="save-feedback" role="status" hidden></div>
 <div id="topbar" role="group" aria-label="Game controls">
   <button id="pausebtn" title="Pause" aria-label="Pause"><i data-lucide="pause"></i></button>
@@ -985,6 +987,7 @@
     <div id="settings-objectives" hidden></div>
   </section>
   <section id="settings-page-controls" data-menu-page="controls" hidden>
+  <div id="group-overview" aria-label="Worker and control group overview"></div>
   <div id="touch-shortcuts" role="group" aria-label="Control groups and zoom">
     <div class="control-order-actions">
       <button type="button" id="touch-queue" class="menu-action" aria-label="Queue orders" title="Queue orders" aria-pressed="false"><i data-lucide="list-plus"></i><span>Queue orders</span></button>
@@ -1031,6 +1034,7 @@
     </div>
   </section>
   <section id="settings-page-more" data-menu-page="more" hidden>
+  <button type="button" id="restart-sandbox" hidden>Restart sandbox</button>
   <label><input type="checkbox" id="opt-lines"> Show order &amp; rally lines</label>
   <label>Game speed
     <select id="opt-speed">
@@ -1060,7 +1064,9 @@
       <option value="slot:2">Slot 2</option>
       <option value="slot:3">Slot 3</option>
     </select>
+    <input id="save-name" maxlength="60" placeholder="Optional save name" aria-label="Save name">
     <button id="save-game" type="button"><i data-lucide="save"></i>Save Game</button>
+    <div class="quick-actions"><button type="button" id="quick-save">Quick save</button><button type="button" id="quick-load">Quick load</button></div>
     <button id="campaign-menu" type="button"><i data-lucide="arrow-left"></i>Campaign Menu</button>
     <div id="save-status" role="status" aria-live="polite"></div>
   </div>
@@ -1093,7 +1099,7 @@
 <div id="mission-caption" role="status" aria-live="polite" hidden>
   <div id="mission-caption-speaker"></div><div id="mission-caption-text"></div>
 </div>
-<div id="mission-briefing" role="dialog" aria-modal="true" aria-labelledby="briefing-title" hidden>
+<dialog id="mission-briefing" aria-labelledby="briefing-title" hidden>
   <div class="briefing-content">
     <h1 id="briefing-title">Wasteland</h1>
     <div id="briefing-speaker-row">
@@ -1102,16 +1108,19 @@
       <span id="briefing-speaker"></span>
     </div>
     <div id="briefing-text" aria-live="polite"></div>
+    <details id="briefing-transcript" hidden><summary>Transcript</summary><div></div></details>
     <div id="briefing-objectives"></div>
     <div class="briefing-actions">
       <button id="briefing-play" type="button"><i data-lucide="play"></i><span>Play Briefing</span></button>
+      <button id="briefing-pause" type="button" hidden>Pause</button>
+      <button id="briefing-advance" type="button" hidden>Next line</button>
       <button id="briefing-begin" type="button"><i data-lucide="skip-forward"></i><span>Begin Mission</span></button>
       <button id="briefing-skip-tutorial" type="button" hidden><i data-lucide="skip-forward"></i><span>Skip Tutorial</span></button>
       <button id="briefing-return" type="button"><i data-lucide="arrow-left"></i><span>Return</span></button>
     </div>
     <div id="briefing-state" role="status">Ready</div>
   </div>
-</div>
+</dialog>
 <input id="chatinput" type="text" maxlength="80" autocomplete="off" spellcheck="false" style="display:none">
 <div id="paused"><span>Paused</span></div>
 <button id="dropbtn">Drop opponent</button>
@@ -1159,6 +1168,7 @@
       <button id="mode-multiplayer" type="button" role="tab" aria-selected="false"><i data-lucide="users"></i>Multiplayer</button>
     </div>
     <div id="campaign-setup" hidden>
+      <button id="campaign-latest" type="button" hidden></button>
       <label for="campaign-edition">Campaign edition</label>
       <select id="campaign-edition">
         <option value="sc">StarCraft</option>
@@ -1167,10 +1177,10 @@
       <p id="campaign-order">Complete missions in order. Each edition has its own progress.</p>
       <div id="campaign-progress"><span>0 of 30 completed</span><progress max="30" value="0" aria-label="Campaign progress"></progress></div>
       <details id="campaign-codes"><summary>Progress codes</summary>
-      <p>Codes unlock numbered missions. To resume a game in progress, use a saved game instead.</p>
+      <p>One code covers both editions. Older six-character codes still work. Use a saved game to resume a mission.</p>
       <div id="campaign-code-tools">
         <div><label for="campaign-code">Progress Code</label><div class="campaign-code-row"><input id="campaign-code" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Current campaign progress code"><button id="campaign-code-copy" type="button" title="Copy progress code" aria-label="Copy progress code"><i data-lucide="copy"></i></button></div></div>
-        <div><label for="campaign-code-input">Resume Code</label><div class="campaign-code-row"><input id="campaign-code-input" type="text" maxlength="12" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Six-character campaign resume code" placeholder="000000"><button id="campaign-code-apply" type="button" disabled><i data-lucide="log-in"></i>Apply</button></div></div>
+        <div><label for="campaign-code-input">Resume Code</label><div class="campaign-code-row"><input id="campaign-code-input" type="text" maxlength="13" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="000000-000000"><button id="campaign-code-apply" type="button" disabled><i data-lucide="log-in"></i>Apply</button></div></div>
         <div id="campaign-code-status" role="status" aria-live="polite"></div>
       </div></details>
       <select id="mission-select" hidden aria-label="Mission">
@@ -1253,6 +1263,14 @@
       </div>
       <fieldset id="campaign-missions" aria-label="Missions"></fieldset>
       <div id="campaign-saves" aria-label="Saved games"></div>
+      <details id="save-management">
+        <summary>Import and storage</summary>
+        <p>Choose a saved-game JSON file and a destination. Importing does not unlock missions.</p>
+        <label>Destination<select id="import-slot"><option value="slot:1">Slot 1</option><option value="slot:2">Slot 2</option><option value="slot:3">Slot 3</option></select></label>
+        <input type="file" id="import-save" accept=".json,application/json" aria-label="Import saved game">
+        <p id="import-status" role="status"></p>
+        <p id="storage-summary" role="status"></p>
+      </details>
       <div id="campaign-tools">
         <button id="campaign-delete" type="button" title="Delete downloaded missions" aria-label="Delete downloaded missions"><i data-lucide="trash-2"></i></button>
         <button id="campaign-reset" type="button" title="Reset campaign progress" aria-label="Reset campaign progress"><i data-lucide="rotate-ccw"></i></button>
@@ -1270,6 +1288,25 @@
       <span id="load-wrap"><button id="load-map" type="button"><i data-lucide="folder-open"></i>Open local map</button></span>
       <input type="file" id="map-file" accept=".scx,.scm" hidden>
     </div>
+    <details id="sandbox-library" class="option-section">
+      <summary>Map preview, favorites &amp; saved setups</summary>
+      <label>Filter map list<input type="search" id="map-filter" placeholder="Map name"></label>
+      <label>Sort maps<select id="map-sort"><option value="name">Name</option><option value="players">Players</option></select></label>
+      <div class="row"><button id="map-favorite" type="button">Favorite map</button><button id="preview-map" type="button">Preview terrain</button></div>
+      <canvas id="map-preview" aria-label="Selected map terrain" hidden></canvas>
+      <label>Setup name<input type="text" id="setup-name" maxlength="40"></label>
+      <button id="save-setup" type="button">Save current setup</button>
+      <label>Load setup<select id="setup-list"></select></label>
+      <button id="delete-setup" type="button">Delete selected setup</button>
+      <p id="library-status" role="status"></p>
+    </details>
+    <details id="practice-options" class="option-section">
+      <summary>Starting position &amp; solo practice</summary>
+      <label>Start slot / color<select id="solo-position"></select></label>
+      <label><input id="practice-resources" type="checkbox"> Start with 2,000 minerals and 1,000 gas</label>
+      <label><input id="practice-reveal" type="checkbox"> Reveal map</label>
+      <p>Practice settings apply only without opponents. Custom map files use the first start slot.</p>
+    </details>
     <div id="slots"></div>
     <label id="spectate-row" style="display:flex;align-items:center;gap:8px;justify-content:center;margin:10px 0;cursor:pointer">
       <input type="checkbox" id="spectate"> Bot vs Bot (spectate)
@@ -1316,6 +1353,11 @@
         </div>
         <div class="row mp-actions" id="mp-actions"><label id="mp-ready-label"><input id="mp-ready" type="checkbox">Ready</label><button id="mp-start" disabled><i data-lucide="play"></i>Start Game</button></div>
         <button id="mp-load-retry" type="button" hidden><i data-lucide="rotate-cw"></i>Retry Download</button>
+        <div id="lobby-latency"></div>
+        <form id="lobby-chat">
+          <div id="lobby-chat-log" role="log" aria-label="Lobby messages"></div>
+          <div class="row"><input id="lobby-chat-input" type="text" maxlength="200" placeholder="Message connected players" aria-label="Lobby message"><button type="submit">Send</button></div>
+        </form>
       </div>
 
       <div id="mp-status"></div>
@@ -1342,6 +1384,12 @@
           <h3>Input method</h3>
           <label>Controls<select data-preference="input"><option value="auto">Automatic</option><option value="touch">Touch</option><option value="mouse">Mouse &amp; keyboard</option></select></label>
           <p id="resolved-input"></p>
+          <details class="option-section"><summary>Camera &amp; scrolling</summary>
+            <label>Edge speed<select data-preference="edgeSpeed"><option value="0">Off</option><option value="8">Slow</option><option value="16">Normal</option><option value="24">Fast</option><option value="32">Very fast</option></select></label>
+            <label>Captured mouse sensitivity<select data-preference="sensitivity"><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option><option value="200">200%</option></select></label>
+            <label>Middle-button drag<select data-preference="middlePan"><option value="on">Pan map</option><option value="off">Off</option></select></label>
+            <p>Ctrl + F2–F4 saves a camera position. F2–F4 returns to it. Double-tap a group to center it.</p>
+          </details>
           <p>Touch controls keep contextual taps. Mouse controls keep contextual right-clicks for movement, gathering, combat and repair.</p>
           <label>Ground tap with an army<select data-preference="groundTap"><option value="move">Move (default)</option><option value="attack-move">Attack-Move</option></select></label>
           <label>Touch building placement<select data-preference="placement"><option value="camera">Pan map</option><option value="outline">Move outline</option></select></label>
@@ -1350,6 +1398,10 @@
         </section>
         <section id="options-actions" role="tabpanel" aria-labelledby="tab-actions" hidden>
           <h3>Action buttons</h3>
+          <div class="options-presets" aria-label="Compact HUD presets"><button type="button" data-preset="minimal">Minimal</button><button type="button" data-preset="compact">Compact</button><button type="button" data-preset="expanded">Expanded</button></div>
+          <label>Command content<select data-preference="labels"><option value="both">Icons and text</option><option value="icons">Icons only</option><option value="text">Text only</option></select></label>
+          <label>Command scale<select data-preference="commandScale"><option value="90">90%</option><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option></select></label>
+          <label>Desktop command panel<select data-preference="panelSide"><option value="right">Right</option><option value="left">Left above minimap</option></select></label>
           <p id="resolved-actions"></p>
           <label>Button style<select data-preference="appearance"><option value="standard">Standard</option><option value="contrast">High contrast</option></select></label>
           <label>Visible actions<select data-preference="commands"><option value="auto">Automatic layout default</option><option value="contextual">Contextual essentials</option><option value="full">Full actions</option></select></label>
@@ -1365,6 +1417,30 @@
           <label>Briefing portraits<select data-preference="briefingPortraits"><option value="auto">Automatic (respect reduced motion)</option><option value="archive">Animated from game files</option><option value="static">Static icons</option></select></label>
           <p id="portrait-status" role="status"></p>
           <p id="classic-hud-hint"></p><p id="classic-art-status" role="status"></p>
+          <details class="option-section"><summary>Selection &amp; accessibility</summary>
+            <label>Friendly health bars<select data-preference="bars"><option value="selected">Selected</option><option value="damaged">Selected and damaged</option><option value="all">All friendly</option></select></label>
+            <label>Health on unit tiles<select data-preference="wireHealth"><option value="off">Off</option><option value="on">On</option></select></label>
+            <label>Group tile size<select data-preference="selectionScale"><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option></select></label>
+            <label>HUD text size<select data-preference="textScale"><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option></select></label>
+            <label>Color cues<select data-preference="palette"><option value="standard">Standard</option><option value="accessible">Blue / amber + labels</option></select></label>
+            <label>Idle workers<select data-preference="workers"><option value="menu">Controls menu</option><option value="pinned">Show on screen</option></select></label>
+            <label>Control groups<select data-preference="groups"><option value="menu">Controls menu</option><option value="pinned">Show on screen</option></select></label>
+          </details>
+          <details class="option-section"><summary>Notifications &amp; performance</summary>
+            <label>Autosave indicator<select data-preference="saveIndicator"><option value="pulse">Pulse twice</option><option value="quiet">Hidden</option></select></label>
+            <label>Save messages<select data-preference="notificationPosition"><option value="top">Top</option><option value="bottom">Lower screen</option></select></label>
+            <label>Save message duration<select data-preference="notificationTime"><option value="1200">Short</option><option value="2200">Normal</option><option value="4000">Long</option></select></label>
+            <label>Tooltip delay<select data-preference="tooltipDelay"><option value="0">Immediate</option><option value="250">250 ms</option><option value="500">500 ms</option></select></label>
+            <label>Elapsed time<select data-preference="elapsed"><option value="off">Off</option><option value="on">On</option></select></label>
+            <label>Performance display<select data-preference="diagnostics"><option value="off">Off</option><option value="on">On</option></select></label>
+            <label>Rendering limit<select data-preference="frameLimit"><option value="0">Display refresh</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option></select></label>
+            <label>Maximum battlefield height<select data-preference="resolution"><option value="0">Native</option><option value="720">720 pixels</option><option value="1080">1080 pixels</option><option value="1440">1440 pixels</option></select></label>
+            <p>Lower limits enlarge the terrain and reduce the visible area. HUD and cursor stay at display resolution.</p>
+          </details>
+          <details class="option-section"><summary>Transfer preferences</summary>
+            <button id="preferences-export" type="button">Export options &amp; shortcuts</button>
+            <label>Import options<input id="preferences-import" type="file" accept=".json,application/json"></label>
+          </details>
           <label>UI size <output id="ui-scale-value">100%</output></label>
           <input type="range" min="75" max="150" step="1" value="100" data-preference="scale" aria-label="UI size">
           <div class="options-presets"><button type="button" data-scale="75">Small</button><button type="button" data-scale="100">Medium</button><button type="button" data-scale="125">Large</button></div>

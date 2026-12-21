@@ -95,9 +95,15 @@ export function generateHotkeyCatalog() {
   for (const match of body(ui, 'static const spell_t* spells(').matchAll(/\{U::(\w+), T::(\w+), O::\w+, (?:true|false), "([^"]+)", '(.)'\}/g))
     add('spell', match[3], match[4], [match[1]], undefined, techs[match[2]]);
   const mobile = Object.keys(units).filter(unit => units[unit] < 106 && !/Larva|Egg|Turret|Spell_/.test(unit));
+  const support = new Set(['Terran_Medic', 'Terran_Science_Vessel', 'Terran_Dropship', 'Terran_Civilian',
+    'Protoss_High_Templar', 'Protoss_Dark_Archon', 'Protoss_Observer', 'Protoss_Shuttle',
+    'Zerg_Overlord', 'Zerg_Queen', 'Zerg_Defiler', 'Hero_Magellan', 'Hero_Matriarch', 'Hero_Unclean_One']);
   const workers = ['Terran_SCV', 'Zerg_Drone', 'Protoss_Probe'];
+  const burrowing = producerTable(body(game, 'bool unit_can_use_tech(const unit_t* u, const tech_type_t* tech) const'), 'TechTypes').Burrowing;
+  if (!burrowing?.length) throw new Error('Missing native Burrowing unit list');
   for (const [action, label, key, allowed, unit] of [
-    ['move', 'Move', 'm', mobile], ['stop', 'Stop', 's', mobile], ['attack', 'Attack', 'a', mobile],
+    ['move', 'Move', 'm', mobile], ['stop', 'Stop', 's', mobile], ['attack', 'Attack', 'a', mobile.filter(unit => !support.has(unit))],
+    ['heal', 'Heal', 'a', ['Terran_Medic']],
     ['hold', 'Hold position', 'h', mobile], ['patrol', 'Patrol', 'p', mobile],
     ['gather', 'Gather', 'g', workers], ['return-cargo', 'Return cargo', 'c', workers],
     ['repair', 'Repair', 'r', ['Terran_SCV']], ['build-menu', 'Basic / combined build menu', 'b', workers],
@@ -106,8 +112,8 @@ export function generateHotkeyCatalog() {
     ['siege', 'Siege Mode', 'o', ['Terran_Siege_Tank_Tank_Mode']],
     ['unsiege', 'Tank Mode', 'o', ['Terran_Siege_Tank_Siege_Mode']],
     ['cloak', 'Cloak', 'c', ['Terran_Ghost', 'Terran_Wraith']], ['decloak', 'Decloak', 'c', ['Terran_Ghost', 'Terran_Wraith']],
-    ['burrow', 'Burrow', 'u', mobile.filter(u => u.startsWith('Zerg_'))],
-    ['unburrow', 'Unburrow', 'u', mobile.filter(u => u.startsWith('Zerg_'))],
+    ['burrow', 'Burrow', 'u', burrowing],
+    ['unburrow', 'Unburrow', 'u', burrowing],
     ['fighter', 'Build Interceptor', 'i', ['Protoss_Carrier'], units.Protoss_Interceptor],
     ['fighter', 'Build Scarab', 'r', ['Protoss_Reaver'], units.Protoss_Scarab],
     ['archon', 'Merge Archon', 'r', ['Protoss_High_Templar'], units.Protoss_Archon],

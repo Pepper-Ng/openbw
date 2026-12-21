@@ -1154,6 +1154,8 @@ struct ui_functions: ui_util_functions {
 	}
 
 	a_vector<const unit_t*> current_selection_sprites_set = a_vector<const unit_t*>(2500);
+	int friendly_bars = 0;
+	a_vector<const unit_t*> friendly_bar_units = a_vector<const unit_t*>(2500);
 	a_vector<const sprite_t*> current_selection_sprites;
 	a_vector<uint8_t> fog_hidden_sprite = a_vector<uint8_t>(2500);   // sprite index -> fog-hidden
 	a_vector<uint8_t> fog_frozen_sprite = a_vector<uint8_t>(2500);   // sprite index -> draw frozen
@@ -1389,7 +1391,7 @@ struct ui_functions: ui_util_functions {
 
 	virtual void draw_sprite(const sprite_t* sprite, uint8_t* data, size_t data_pitch) {
 		const unit_t* draw_selection_u = current_selection_sprites_set.at(sprite->index);
-		const unit_t* draw_health_bars_u = draw_selection_u;
+		const unit_t* draw_health_bars_u = draw_selection_u ? draw_selection_u : friendly_bar_units.at(sprite->index);
 		for (auto* image : ptr(reverse(sprite->images))) {
 			if (i_flag(image, image_t::flag_hidden)) continue;
 			if (draw_selection_u && image->modifier != 10) {
@@ -1454,6 +1456,14 @@ struct ui_functions: ui_util_functions {
 
 		std::sort(sorted_sprites.begin(), sorted_sprites.end());
 
+		if (friendly_bars && fog_player >= 0 && fog_player < 8) {
+			for (auto* u : ptr(st.player_units[fog_player])) {
+				if (!unit_dying(u) && !u_loaded(u) && !u_invincible(u) &&
+				    (friendly_bars == 2 || u->hp < u->unit_type->hitpoints ||
+				     (u->unit_type->has_shield && u->shield_points.integer_part() < u->unit_type->shield_points)))
+					friendly_bar_units.at(u->sprite->index) = u;
+			}
+		}
 		for (auto uid : current_selection) {
 			auto* u = get_unit(uid);
 			if (!u) continue;
@@ -1487,6 +1497,7 @@ struct ui_functions: ui_util_functions {
 		for (auto* s : current_selection_sprites) {
 			current_selection_sprites_set.at(s->index) = nullptr;
 		}
+		if (friendly_bars) std::fill(friendly_bar_units.begin(), friendly_bar_units.end(), nullptr);
 		current_selection_sprites.clear();
 	}
 

@@ -96,7 +96,7 @@ export function createSignallingServer({ now = Date.now, maxRooms = 500, createL
           let metadata = await stat(file);
           if (metadata.isDirectory()) { file = resolve(file, 'index.html'); metadata = await stat(file); }
           if (!metadata.isFile()) throw new Error('Not a file.');
-          const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.mp4': 'video/mp4' };
+          const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.ico': 'image/x-icon', '.mp4': 'video/mp4' };
           response.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Content-Length': metadata.size, 'Cache-Control': 'no-store' });
           if (request.method === 'HEAD') response.end();
           else createReadStream(file).on('error', () => response.destroy()).pipe(response);

@@ -184,7 +184,7 @@ function createRadio(canvas) {
   };
 }
 
-export function createClassicHud({ engine: x, options, race, iconURL, wireInput, createPlayer }) {
+export function createClassicHud({ engine: x, options, race, iconURL, wireInput, createPlayer, speaking }) {
   const $ = id => document.getElementById(id);
   const console = $('classic-console'), map = $('classic-minimap'), art = $('classic-frame');
   const context = map.getContext('2d');
@@ -361,7 +361,8 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
       let playing = false;
       if (unit >= 0 && mode === 'archive') {
         player ??= createPlayer();
-        playing = player.render(movie, unit, id, localOrder);
+        const talking = speaking();
+        playing = player.render(movie, unit, id, talking === null ? localOrder : 0, talking);
       } else {
         player?.reset();
       }

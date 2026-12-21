@@ -4,7 +4,8 @@ export const campaignSaveVersion = 1;
 export const campaignSaveKeys = ['slot:1', 'slot:2', 'slot:3'];
 
 const validMission = value => /^(?:tutorial|(?:terran|zerg|protoss)(?:0[1-9]|10)|bwprotoss0[1-8]|bwterran0[1-8]|bwzerg(?:0[1-9]|10|bonus))$/.test(value);
-const validKey = value => campaignSaveKeys.includes(value) || typeof value === 'string' && value.startsWith('auto:') && validMission(value.slice(5));
+const validKey = value => campaignSaveKeys.includes(value) || typeof value === 'string' &&
+  /^(auto|older|oldest|quick):/.test(value) && validMission(value.slice(value.indexOf(':') + 1));
 const integer = (value, maximum) => Number.isInteger(value) && value >= 0 && value <= maximum;
 
 function fingerprint(value) {
@@ -21,6 +22,7 @@ export function sealCampaignSave(payload) {
 }
 
 export function validateCampaignSave(value, expected = null, { allowEngineMismatch = false } = {}) {
+  if (value?.name !== undefined && (typeof value.name !== 'string' || value.name.length > 60)) throw new Error('Invalid save name.');
   if (!value || value.version !== campaignSaveVersion || !validMission(value.mission) || typeof value.title !== 'string' || value.title.length > 200 || !integer(value.ticks, 2000000) || !integer(value.frame, value.ticks + 8) || !integer(value.checksum, 0xffffffff) || !Number.isFinite(value.savedAt) || value.savedAt <= 0) throw new Error('Invalid saved game.');
   const variant = value.variant === undefined ? '' : value.variant;
   if (resolveCampaignMission(value.mission, variant).scenario !== variant) throw new Error('Invalid saved game variant.');
@@ -78,14 +80,24 @@ function finished(transaction) {
   });
 }
 
-export async function writeCampaignSave(key, value, expectedSavedAt) {
+export async function writeCampaignSave(key, value, expectedSavedAt, thumbnail = '') {
   if (!validKey(key)) throw new Error('Invalid saved game slot.');
   validateCampaignSave(value);
-  if (key.startsWith('auto:') && key !== `auto:${value.mission}`) throw new Error('Autosave mission mismatch.');
+  if (!campaignSaveKeys.includes(key) && !key.endsWith(`:${value.mission}`)) throw new Error('Save mission mismatch.');
   const db = await openDatabase();
   const transaction = db.transaction(['games', 'summaries'], 'readwrite');
   const done = finished(transaction);
   const summaries = transaction.objectStore('summaries');
+  const games = transaction.objectStore('games');
+  function rotate(from, to) {
+    const game = games.get(from);
+    const summary = summaries.get(from);
+    summary.onsuccess = () => {
+      if (!game.result || !summary.result) return;
+      games.put(game.result, to);
+      summaries.put({ ...summary.result, key: to }, to);
+    };
+  }
   const existing = summaries.get(key);
   let writeError = null;
   existing.onsuccess = () => {
@@ -94,8 +106,14 @@ export async function writeCampaignSave(key, value, expectedSavedAt) {
       if (expectedSavedAt !== undefined && (existing.result?.savedAt ?? null) !== expectedSavedAt)
         throw new Error('This slot changed. Check the current save before trying again.');
       if (existing.result?.savedAt > value.savedAt) throw new Error('A newer save already exists. It was kept.');
-      transaction.objectStore('games').put(value, key);
-      summaries.put({ key, version: value.version, mission: value.mission, ...(value.variant ? { variant: value.variant } : {}), title: value.title, savedAt: value.savedAt, frame: value.frame, engineHash: value.engineHash }, key);
+      if (key.startsWith('auto:') && existing.result) {
+        // Schedule both reads before any writes. The entire rotation commits atomically.
+        rotate(`older:${value.mission}`, `oldest:${value.mission}`);
+        rotate(key, `older:${value.mission}`);
+      }
+      games.put(value, key);
+      summaries.put({ key, version: value.version, mission: value.mission, ...(value.variant ? { variant: value.variant } : {}),
+        title: value.title, name: value.name, thumbnail, savedAt: value.savedAt, frame: value.frame, engineHash: value.engineHash }, key);
     } catch (error) { writeError = error; transaction.abort(); }
   };
   try { await done; } catch (error) { throw writeError || error; }

@@ -7,12 +7,18 @@ export const GLOBAL_SHORTCUTS = [
   global('selection:next', 'Next subgroup / terrain view', 'Tab'),
   global('selection:previous', 'Previous subgroup', 'Shift+Tab'),
   global('selection:alert', 'Center on latest alert', 'Space'),
+  global('ui:idle-worker', 'Next idle worker', 'Backquote'),
+  ...[2, 3, 4].flatMap(n => [
+    global(`ui:camera-save:${n}`, `Save camera position ${n - 1}`, `Ctrl+F${n}`),
+    global(`ui:camera-load:${n}`, `Recall camera position ${n - 1}`, `F${n}`),
+  ]),
   ...['Left', 'Right', 'Up', 'Down'].map(direction => global(`camera:${direction.toLowerCase()}`, `Pan ${direction.toLowerCase()}`, `Arrow${direction}`)),
   ...Array.from({ length: 10 }, (_, n) => [
     global(`group:recall:${n}`, `Recall control group ${n}`, `Digit${n}`),
     global(`group:assign:${n}`, `Assign control group ${n}`, `Ctrl+Digit${n}`),
   ]).flat(),
   global('ui:pause', 'Pause / Resume', 'Pause'), global('ui:settings', 'Settings menu', 'F10'),
+  global('ui:quick-save', 'Quick save mission', 'F5'), global('ui:quick-load', 'Quick load mission', 'Shift+F5'),
   global('ui:objectives', 'Show objectives', 'F9'), global('ui:sound', 'Mute / Unmute', 'F8'),
   global('ui:chat', 'Chat', 'Enter'), global('ui:fullscreen', 'Fullscreen', 'Alt+Enter'),
   global('ui:zoom-in', 'Zoom in', 'Equal'), global('ui:zoom-out', 'Zoom out', 'Minus'),

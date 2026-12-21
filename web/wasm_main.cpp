@@ -170,6 +170,36 @@ OPENBW_EXPORT(openbw_camera) int openbw_camera(int axis) {
 	if (axis < 0 || axis > 1) error("invalid camera axis");
 	return g_ui ? (axis ? g_ui->screen_pos.y : g_ui->screen_pos.x) : 0;
 }
+OPENBW_EXPORT(openbw_view_settings) void openbw_view_settings(int speed, int bars) {
+	if (!g_ui || speed < 0 || speed > 48 || bars < 0 || bars > 2) error("Invalid view preferences");
+	g_ui->edge_speed = speed;
+	g_ui->friendly_bars = bars;
+}
+OPENBW_EXPORT(openbw_idle_workers) int openbw_idle_workers(int select) {
+	return g_ui ? g_ui->idle_workers(select != 0) : 0;
+}
+OPENBW_EXPORT(openbw_select_wire) void openbw_select_wire(int id, int remove, int same_type) {
+	if (g_ui) g_ui->select_wire(id, remove != 0, same_type != 0);
+}
+OPENBW_EXPORT(openbw_group_info) int openbw_group_info(int group) {
+	if (!g_ui || group < 0 || group >= 10) return 0;
+	int count = 0, hp = 0, max_hp = 0;
+	for (auto id : g_ui->groups[group]) {
+		auto* u = g_ui->get_unit(id);
+		if (!u || u->owner != g_ui->my_player || g_ui->unit_dying(u)) continue;
+		++count;
+		hp += u->hp.ceil().integer_part();
+		max_hp += u->unit_type->hitpoints.ceil().integer_part();
+	}
+	return count | (std::min(100, hp * 100 / std::max(1, max_hp)) << 8);
+}
+OPENBW_EXPORT(openbw_portrait_speaker) int openbw_portrait_speaker() {
+	return g_ui ? g_ui->portrait_speaker : -1;
+}
+OPENBW_EXPORT(openbw_portrait_unit) int openbw_portrait_unit() {
+	auto* unit = g_ui ? g_ui->primary_selected() : nullptr;
+	return unit ? (int)g_ui->get_unit_id(unit).raw_value : -1;
+}
 OPENBW_EXPORT(openbw_player_race) int openbw_player_race() {
 	return g_ui ? (int)g_ui->st.players[g_ui->my_player].race : 1;
 }

@@ -80,12 +80,13 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 ### Desktop
 
 - Click a friendly unit to select it; drag to box-select. Shift-click adds to the selection.
-- In either HUD, click a unit in the selection panel to select it alone. Compact uses the space between the minimap and commands before scrolling the group.
+- In either HUD, click a unit in the selection panel to select it alone. Shift-click removes one unit. Ctrl-click keeps matching units; Ctrl+Shift-click removes them. Compact uses the space between the minimap and commands before scrolling the group.
 - Right-click ground, resources, or another unit for a contextual order.
 - Use command-card buttons or their configured shortcuts for other actions. A matching letter is highlighted in the name; other keys use a small badge.
 - Hold Shift to queue movement and supported commands, including tank transformations.
 - Esc cancels placement, targeting, or a submenu first. Otherwise, it cancels the last queued production item, or the item in progress if it is the only one.
-- Ctrl + a number assigns a control group; the number recalls it.
+- Ctrl + a number assigns a control group. Press the number twice to center the group. **Settings > Controls** lists occupied groups, their unit counts and combined health.
+- Press backquote to select the next idle worker. Use Ctrl+F2 through Ctrl+F4 to store camera positions and F2 through F4 to recall them. Middle-drag pans the map. Configure edge speed and captured pointer sensitivity under **Options > Controls**.
 - Pan with the minimap, screen edge, arrow keys, or scroll input. Ctrl + scroll zooms the view. Settings contains pointer-lock options and a fullscreen toggle with matching enter/exit icons.
 
 ### Mobile
@@ -95,7 +96,8 @@ Landscape is the primary layout; portrait is supported with less room for the ma
 - Tap a friendly unit to select it. With a unit selected, tap ground, resources, or enemies for a contextual order.
 - Hold, then drag to box-select. Use two fingers to pan and pinch to zoom.
 - Action buttons show a name below the icon. Building-strip choices show icons and costs; split grids also show building names.
-- Adaptive + Contextual essentials keeps mobile worker commands in four reserved cells, and combat/caster commands in six. Stop remains in place while idle; common abilities retain their cells when unavailable or toggled.
+- Adaptive + Contextual essentials keeps workers and scouts in four reserved cells, and combat/caster commands in six where abilities need them. Stop remains in place while idle; common abilities retain their cells when unavailable or toggled.
+- Unarmed support units show Move instead of Attack when selected without armed units. Medics expose native targeted Heal; mixed Marine/Medic groups retain both Attack and Heal. Caster defaults come from fixed unit profiles rather than research order; empty transports keep a disabled Unload button.
 - **More** shows secondary commands such as explicit movement, worker repair/gathering and less common abilities. Back returns to the primary card. Native hotkeys remain available on either page.
 - **Settings > Controls** contains queue mode, command details, zoom, and control groups. Hold a group button to assign it; tap to recall it.
 - On touch screens, Controls uses labelled order toggles and compact group/zoom rows. **Gesture guide** opens the instructions separately; Back returns to Controls.
@@ -127,7 +129,19 @@ The game menu opens separate views for Objectives, Save game, Controls and Game 
 - Set master, gameplay and mission volume under **Audio**. Mute preserves the volume settings. Choose **Actions > Button style > High contrast** for stronger button outlines.
 - **Reset tab** resets the current category. Select **Apply** to save the changes or **Cancel** to discard them.
 
-Mission progress codes unlock missions, not in-game progress. **Continue** restores the selected mission's autosave. Manual saves ask before replacing an occupied slot. Successful autosaves pulse a disk on Settings twice (one steady indicator with reduced motion). Check the timestamp under **Save game** before leaving.
+**Options > Actions** offers Compact presets and separate command sizing, labels and desktop panel position. **HUD** includes unit health, group tiles, idle workers, text size, color cues, notification settings, diagnostics and optional frame and resolution limits. Lowering the battlefield height increases minimum zoom. **Transfer preferences** exports settings and shortcuts as JSON. Apply an imported preview to keep it.
+
+### Campaign progress and recovery
+
+- Progress codes store numbered victories independently for each edition. Old six-character codes still work. Applying a code never removes victories. Codes do not contain saved games.
+- Briefings show a translucent dialog over a frozen battlefield. Play, pause, resume, advance to the next line or review the transcript. The in-game objective checklist is a personal reminder, not a simulation trigger.
+- **Continue** restores the selected mission's autosave. The two preceding autosaves remain available under **Saved Games** as new checkpoints rotate in. A fresh start asks before replacing an existing autosave. Use a manual save to keep a checkpoint indefinitely.
+- Use F5 to quick save and Shift+F5 to quick load. F9 still opens objectives. Named manual slots and the per-mission quick save are separate from autosaves. Successful autosaves pulse the Settings disk twice unless disabled. Failures still show a message.
+- Use **Import and storage** to restore an exported JSON file to a manual slot. Importing does not unlock missions. Loading verifies game data, mission compatibility and replay results.
+
+### Sandbox setups
+
+Use **Map preview, favorites & saved setups** to preview terrain on demand, filter maps or save named configurations. Previewing may load the game archives. Solo practice can set starting resources or reveal the map. These options do not apply to multiplayer. For a listed map use **Game settings > Restart sandbox** to launch the saved setup again.
 
 Options preview immediately. **Apply** saves them in this browser; **Cancel** restores the previous settings. Opening Interface Options pauses a running single-player game and restores its previous pause state on close.
 
@@ -141,7 +155,7 @@ Select **Options > HUD > Desktop HUD > Classic console** for an optional desktop
 - The minimap sits at bottom-left, unit wireframes/status in the middle, and a 3x3 command card at bottom-right. Panel contents use the original dialog coordinates. Widescreen layouts extend only the center panel, preserving frame corners and side-panel proportions.
 - Commands use the original icon-only cells; hover details show action names, keyboard hints, costs and unavailable-action reasons.
 - With Classic active, use **Options > HUD > Unit portraits** to choose static icons (default), **Animated from game files**, or the pixel-art radio preview. Compact has no portrait window.
-- **Animated from game files** plays the idle and response clips from your loaded archives. It uses the 60 × 56 SMK2 portrait format at 10 fps. Selection changes and local orders trigger responses, independently of voice timing. Missing portraits fall back to static icons.
+- **Animated from game files** plays the idle and response clips from your loaded archives. It uses the 60 × 56 SMK2 portrait format at 10 fps. Rebuilt engines use the selected unit's acknowledgement playback to drive the talking state. Older engines fall back to selection and order events. Missing portraits fall back to static icons.
 
 Build the optional portrait decoder separately with `& .\web\build-wasm.ps1 -Portraits` on Windows or `PORTRAITS=1 bash web/build-wasm.sh` on Linux/macOS. The Docker build includes the decoder. The browser loads `web/portraits.wasm` on demand. No video conversion or additional game downloads are required. Set `OPENBW_PORTRAITS=1` to include archive playback in the browser tests.
 - The battlefield extends into the console's lower center opening, right up to its visible frame edge. The taller side panels overlap it. Rendering and mouse input follow the original artwork's outline; panel surfaces block map clicks, while the opening remains playable.
@@ -196,11 +210,15 @@ Bot behavior remains experimental. In particular, McRave has known problematic c
 
 ## Multiplayer And Replays
 
+Once connected, lobby members can exchange short messages. The lobby shows peer round-trip times when the browser reports them. Use the per-player loading bars to see who is waiting for data.
+
 **Host a game** and **Join with a code** use WebRTC data channels with copy-and-paste connection setup. Both players need matching application builds and map data. This does not start a dedicated game server. Restrictive NAT or firewall configurations can prevent a connection because this setup has no TURN relay.
 
 Games record a Brood War `.rep`; the game-over screen offers **Save replay**. An optional WebSocket bridge is a separate path; its build entry point is [web/build-bridge.sh](web/build-bridge.sh).
 
 ## Development Checks
+
+Set `OPENBW_ENGINE=firefox` or `OPENBW_ENGINE=webkit` to run compatible browser tests with that engine instead of Chromium. For two-client WebRTC coverage, run the signalling server with `WEB_ROOT` pointing at the local web directory, `HOST=127.0.0.1` and a free `PORT`. Set `OPENBW_URL` to this server and `OPENBW_MULTIPLAYER=1` for the test run.
 
 For browser regressions, serve the local build as described above. Use Python with Playwright and Chromium installed. The tests create isolated browser contexts and do not use your saved games. Set `OPENBW_URL` for another local port, `OPENBW_CHANNEL=msedge` for installed Edge, or `OPENBW_CAMPAIGN=1` to test saving and restoring a prepared `terran01` mission.
 

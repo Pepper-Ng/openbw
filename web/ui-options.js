@@ -8,6 +8,10 @@ export const DEFAULT_UI_OPTIONS = Object.freeze({
   volume: 100, effects: 100, narration: 100,
   placement: 'camera', groundTap: 'move',
   hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
+  edgeSpeed: '16', sensitivity: '100', middlePan: 'on', bars: 'selected', workers: 'menu',
+  groups: 'menu', labels: 'both', selectionScale: '100', textScale: '100', commandScale: '100',
+  wireHealth: 'off', panelSide: 'right', saveIndicator: 'pulse', notificationTime: '2200',
+  notificationPosition: 'top', tooltipDelay: '0', palette: 'standard', frameLimit: '0', resolution: '0', diagnostics: 'off', elapsed: 'off',
   hotkeys: Object.freeze({ profile: 'classic', bindings: Object.freeze({}) }),
 });
 
@@ -27,6 +31,14 @@ const choices = {
   hud: ['compact', 'classic'],
   portraits: ['static', 'archive', 'radio'],
   briefingPortraits: ['auto', 'archive', 'static'],
+  edgeSpeed: ['0', '8', '16', '24', '32'], sensitivity: ['50', '75', '100', '125', '150', '200'],
+  middlePan: ['on', 'off'], bars: ['selected', 'damaged', 'all'], workers: ['menu', 'pinned'],
+  groups: ['menu', 'pinned'], labels: ['both', 'icons', 'text'], selectionScale: ['100', '125', '150'],
+  textScale: ['100', '115', '130'], commandScale: ['90', '100', '115', '130'], wireHealth: ['on', 'off'],
+  panelSide: ['right', 'left'], saveIndicator: ['pulse', 'quiet'], notificationTime: ['1200', '2200', '4000'],
+  notificationPosition: ['top', 'bottom'], tooltipDelay: ['0', '250', '500'], palette: ['standard', 'accessible'],
+  frameLimit: ['0', '30', '60', '90'], diagnostics: ['off', 'on'], elapsed: ['off', 'on'],
+  resolution: ['0', '720', '1080', '1440'],
 };
 
 export function validateUIOptions(value) {
@@ -86,7 +98,7 @@ export function actionButtonSize(options, coarse, width) {
   const columns = options.layout === 'grid' || options.buildings === 'split' ? 3 : 2;
   const available = Math.max(44, Math.floor((width - 40 - (columns - 1) * 4) / columns));
   return Math.min(available, Math.max(coarse ? 44 : 36,
-    Math.round((coarse ? 64 : 56) * options.scale / 100)));
+    Math.round((coarse ? 64 : 56) * options.scale / 100 * (Number(options.commandScale || 100) / 100))));
 }
 
 export function resourceFontSize(options, width) {
@@ -223,6 +235,16 @@ export function createInterfaceOptions() {
     body.dataset.objectives = options.objectives;
     body.dataset.pause = options.pause;
     body.dataset.appearance = options.appearance;
+    body.dataset.labels = options.classic ? 'icons' : options.labels;
+    body.dataset.palette = options.palette;
+    body.dataset.wireHealth = options.wireHealth;
+    body.dataset.panelSide = !options.classic && !media.matches && innerWidth >= 960 ? options.panelSide : 'right';
+    body.dataset.notice = options.notificationPosition;
+    body.style.setProperty('--command-scale', Number(options.commandScale) / 100);
+    body.style.setProperty('--text-scale', Number(options.textScale) / 100);
+    body.style.setProperty('--wire-size', `${Math.round(44 * Number(options.selectionScale) / 100)}px`);
+    for (const key of ['labels', 'panelSide', 'selectionScale', 'commandScale'])
+      form.querySelector(`[data-preference="${key}"]`).disabled = options.classic || (key === 'panelSide' && (media.matches || innerWidth < 960));
     $('resolved-input').textContent = current.input === 'auto'
       ? `Automatic follows your input. Primary device: ${media.matches ? 'touch' : 'mouse and keyboard'}.`
       : `Using ${current.input === 'touch' ? 'touch' : 'mouse and keyboard'} controls.`;
@@ -364,6 +386,41 @@ export function createInterfaceOptions() {
     apply();
   };
   $('options-cancel').onclick = close;
+  $('preferences-export').onclick = () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([JSON.stringify({version: 1, options: current}, null, 2)], {type: 'application/json'}));
+    link.download = 'openbw-options.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  $('preferences-import').onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+    try {
+      if (file.size > 256 * 1024) throw new Error('File exceeds 256 KB.');
+      const record = JSON.parse(await file.text());
+      if (!dialog.open) return;
+      if (record?.version !== 1 || !record.options?.hotkeys) throw new Error('Choose an exported OpenBW options file.');
+      current = validateUIOptions(record.options);
+      editor.cancelCapture();
+      populate();
+      apply();
+      status.textContent = 'Previewing imported settings. Apply to keep them.';
+    } catch (error) { status.textContent = `Import failed: ${error.message}`; }
+  };
+  for (const button of form.querySelectorAll('[data-preset]')) {
+    button.onclick = () => {
+      const presets = {
+        minimal: { labels: 'icons', commandScale: '90', selectionScale: '100', wireHealth: 'off' },
+        compact: { labels: 'both', commandScale: '100', selectionScale: '100', wireHealth: 'off' },
+        expanded: { labels: 'both', commandScale: '115', selectionScale: '125', wireHealth: 'on' },
+      };
+      current = validateUIOptions({ ...current, hud: 'compact', ...presets[button.dataset.preset] });
+      populate();
+      apply();
+    };
+  }
   const dismiss = () => {
     if (JSON.stringify(current) === JSON.stringify(saved) || confirm('Discard changes to your options?')) close();
   };

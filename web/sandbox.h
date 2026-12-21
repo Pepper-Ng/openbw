@@ -272,6 +272,8 @@ struct play_ui : ui_functions {
 	xy deselect_from;
 	int mouse_x = -1, mouse_y = -1;   // off-screen until the first move, so edge-scroll stays idle at startup
 	int sound_rotation = 0;                       // rotates through a unit's ack sound range
+	int portrait_speaker = -1;
+	int edge_speed = 16;
 	unit_id ack_unit;                             // unit last (re)selected, for annoyed escalation
 	int ack_count = 0;                            // consecutive same-unit selections
 	int menu = 0;                                 // command card: 0 = root, 1 = build submenu
@@ -299,7 +301,8 @@ struct play_ui : ui_functions {
 	               C_FIGHTER,                 // Carrier interceptor / Reaver scarab
 	               C_ARCHON, C_DARCHON,       // High / Dark Templar merges
 	               C_SPELL,                   // a targeted spellcaster ability
-	               C_CANCEL, C_BACK, C_CONFIRM };                // cancel a morph / addon / nuke (opcode in cmd.unit)
+	               C_CANCEL, C_BACK, C_CONFIRM,                // cancel a morph / addon / nuke (opcode in cmd.unit)
+	               C_HEAL };
 	struct cmd_t { char key; const char* label; cmd_act act; UnitTypes ut; bool enabled = false;
 	               TechTypes tech = TechTypes::None; UpgradeTypes upg = UpgradeTypes::None;
 	               uint16_t unit = 0;          // target unit id (C_UNLOAD)
@@ -344,6 +347,7 @@ struct play_ui : ui_functions {
 		case C_CANCEL: name = "cancel"; break;
 		case C_BACK: name = "back"; break;
 		case C_CONFIRM: name = "confirm"; break;
+		case C_HEAL: name = "heal"; break;
 		}
 		if (!name) error("unknown interface command");
 		return format("%s:%d:%d:%d:%d", name, (int)command.ut, (int)command.tech, (int)command.upg, command.unit);
@@ -582,6 +586,47 @@ struct play_ui : ui_functions {
 		last_recalled_group = n;
 	}
 
+	int idle_workers(bool select) {
+		if (spectator) return 0;
+		int count = 0;
+		unit_t* first = nullptr;
+		unit_t* next = nullptr;
+		unit_t* current = select ? primary_selected() : nullptr;
+		bool passed = false;
+		for (unit_t* u : ptr(st.player_units[my_player])) {
+			if (!ut_worker(u) || !u_completed(u) || unit_dying(u) || u_loaded(u) || u_burrowed(u) ||
+			    (u->order_type->id != Orders::PlayerGuard && u->order_type->id != Orders::Guard &&
+			     u->order_type->id != Orders::Stop)) continue;
+			++count;
+			if (!first) first = u;
+			if (passed && !next) next = u;
+			if (current == u) passed = true;
+		}
+		if (select && first && !paused) {
+			auto* worker = next ? next : first;
+			current_selection_clear();
+			current_selection_add(worker);
+			on_selection(false);
+			center_on(worker->sprite->position);
+		}
+		return count;
+	}
+
+	void select_wire(int raw_id, bool remove, bool same_type) {
+		auto previous = current_selection;
+		auto id = unit_id((uint16_t)raw_id);
+		unit_t* target = get_unit(id);
+		if (!target || std::find(previous.begin(), previous.end(), id) == previous.end()) return;
+		current_selection_clear();
+		for (auto uid : previous) {
+			auto* u = get_unit(uid);
+			if (!u) continue;
+			bool match = same_type ? u->unit_type == target->unit_type : u == target;
+			if (match != remove) current_selection_add(u);
+		}
+		on_selection(false);
+	}
+
 	// ---- deterministic command stream --------------------------------------------
 	// Every action leaves as BW command bytes (see bw_cmd) and is applied through
 	// read_action() — the same path replays use — so all peers apply an identical stream
@@ -706,7 +751,9 @@ struct play_ui : ui_functions {
 		if (spectator) return;   // a spectator is nobody's player — no unit voices, for anyone
 		if (!u || first <= 0 || last < first) return;
 		int id = first + (sound_rotation++ % (last - first + 1));
+		portrait_speaker = (int)get_unit_id(u).raw_value;
 		play_sound(id, u->sprite->position, u, false);   // 4-arg form (override hides the others)
+		portrait_speaker = -1;
 	}
 
 	// Selection ack: the unit's "what" line, escalating to its "pissed"
@@ -809,10 +856,20 @@ struct play_ui : ui_functions {
 		return best;
 	}
 
-	void add_move_orders() {
+	void add_move_orders(unit_t* unit) {
 		card.push_back({'m', "Move", C_MOVE, UnitTypes::None});
 		card.push_back({'s', "Stop", C_STOP, UnitTypes::None});
-		card.push_back({'a', "Attack", C_ATTACK, UnitTypes::None});
+		bool can_attack = unit_can_attack(unit) || unit_is_carrier(unit) || unit_is_reaver(unit);
+		if (!can_attack) for (auto uid : current_selection) {
+			unit_t* selected = get_unit(uid);
+			if (selected && selected->owner == my_player && !unit_dying(selected) && !u_loaded(selected) &&
+			    (unit_can_attack(selected) || unit_is_carrier(selected) || unit_is_reaver(selected))) {
+				can_attack = true;
+				break;
+			}
+		}
+		if (can_attack)
+			card.push_back({'a', "Attack", C_ATTACK, UnitTypes::None});
 		card.push_back({'h', "Hold", C_HOLD, UnitTypes::None});
 		card.push_back({'p', "Patrol", C_PATROL, UnitTypes::None});
 	}
@@ -1322,6 +1379,15 @@ struct play_ui : ui_functions {
 		return unit && u_completed(unit) && unit_can_receive_order(unit, get_order_type(Orders::TowerGuard), my_player);
 	}
 
+	bool selected_medic_can_heal(bool require_energy) {
+		return std::any_of(current_selection.begin(), current_selection.end(), [&](unit_id uid) {
+			unit_t* unit = get_unit(uid);
+			return unit && unit->owner == my_player && !unit_dying(unit) && unit_is(unit, UnitTypes::Terran_Medic) &&
+			       unit_can_use_tech(unit, get_tech_type(TechTypes::Healing), my_player) &&
+			       (!require_energy || unit->energy > 0_fp8);
+		});
+	}
+
 	a_vector<uint8_t> external_minimap_index, external_minimap_rgba;
 	int external_minimap_width = 0, external_minimap_height = 0;
 	const uint8_t* render_external_minimap() {
@@ -1385,10 +1451,14 @@ struct play_ui : ui_functions {
 		}
 		bool building = ut_building(u), worker = ut_worker(u);
 		// Movement orders for commandable mobile units (not buildings, larvae, eggs).
-		if (!building && !unit_is(u, U::Zerg_Larva) && !unit_is_egg(u)) add_move_orders();
+		if (!building && !unit_is(u, U::Zerg_Larva) && !unit_is_egg(u)) add_move_orders(u);
 		else if (can_command_tower(u)) {
 			card.push_back({'s', "Stop", C_STOP, U::None});
 			card.push_back({'a', "Attack", C_ATTACK, U::None});
+		}
+		if (id == U::Terran_Medic && selected_medic_can_heal(false)) {
+			bool attack_key_used = std::any_of(card.begin(), card.end(), [](const cmd_t& command) { return command.key == 'a'; });
+			card.push_back({attack_key_used ? pick_key("Heal") : 'a', "Heal", C_HEAL, U::None});
 		}
 		if (worker) {
 			// Carrying minerals/gas swaps Gather for Return Cargo in the same slot, as in
@@ -1603,7 +1673,8 @@ struct play_ui : ui_functions {
 				break;
 			case C_STIM:  c.enabled = player_has_researched(my_player, TechTypes::Stim_Packs); break;
 			case C_SIEGE: c.enabled = player_has_researched(my_player, TechTypes::Tank_Siege_Mode); break;
-			case C_UNLOADALL: break;
+			case C_HEAL: c.enabled = selected_medic_can_heal(true); break;
+			case C_UNLOADALL: case C_LIFT: break;
 			case C_BUILD: case C_TRAIN: case C_MORPH: case C_MORPHBLDG:
 			case C_UPGRADE: case C_RESEARCH: case C_SPELL: break;   // enabled already set
 			default:      c.enabled = true;
@@ -1668,6 +1739,7 @@ struct play_ui : ui_functions {
 			case C_ATTACK: icon = 230; break;
 			case C_GATHER: icon = 231; break;
 			case C_REPAIR: icon = 232; break;
+			case C_HEAL: icon = get_tech_type(TechTypes::Healing)->icon; break;
 			case C_RETURN: icon = 233; break;
 			case C_BUILDMENU: icon = my_race == race_t::zerg ? 257 : my_race == race_t::protoss ? 272 : 234; break;
 			case C_ADVMENU: icon = my_race == race_t::zerg ? 258 : my_race == race_t::protoss ? 273 : 235; break;
@@ -1709,7 +1781,8 @@ struct play_ui : ui_functions {
 				minc = ut->mineral_cost; gasc = ut->gas_cost;
 			}
 			bool afford = (int)st.current_minerals[my_player] >= minc && (int)st.current_gas[my_player] >= gasc;
-			const char* desc = c.act == C_UPGRADE ? bw_upgrade_desc(c.upg)
+			const char* desc = c.act == C_HEAL ? "Heal a wounded allied biological ground unit"
+			                 : c.act == C_UPGRADE ? bw_upgrade_desc(c.upg)
 			                 : (c.act == C_RESEARCH || c.act == C_SPELL) ? bw_tech_desc(c.tech) : "";
 			// KEY \t Label \t enabled \t icon \t minerals \t gas \t affordable \t requires \t desc \t active
 			card_text += '\n'; card_text += c.key; card_text += '\t';
@@ -1855,7 +1928,7 @@ struct play_ui : ui_functions {
 		++error_seq;
 	}
 	a_string disabled_reason(const cmd_t& command) {
-		if (command.act == C_SPELL) return "Not enough energy";
+		if (command.act == C_SPELL || command.act == C_HEAL) return "Not enough energy";
 		if (command.act == C_STOP) return "Already stopped";
 		if (command.act == C_STIM) return format("Requires %s research", tech_name(get_tech_type(TechTypes::Stim_Packs)));
 		if (command.act == C_SIEGE) return format("Requires %s research", tech_name(get_tech_type(TechTypes::Tank_Siege_Mode)));
@@ -2172,7 +2245,7 @@ struct play_ui : ui_functions {
 		for (auto& c : card) {
 			if (id.empty() ? c.key != key : command_id(c) != id) continue;
 			if (!c.enabled) {
-				if (c.act == C_SPELL) raise_error(E_ENERGY);
+				if (c.act == C_SPELL || c.act == C_HEAL) raise_error(E_ENERGY);
 				else raise_error(disabled_reason(c));
 				return true;
 			}
@@ -2194,6 +2267,8 @@ struct play_ui : ui_functions {
 			case C_PATROL:    start_target(T_PATROL); break;
 			case C_GATHER:    start_target(T_GATHER); break;
 			case C_REPAIR:    start_target(T_REPAIR); break;
+			case C_HEAL:      pending_spell_order = Orders::MedicHeal; pending_spell_unit = true;
+			                  start_target(T_SPELL); break;
 			case C_STOP:      sync_selection(); cmd_queued(26, key_shift()); break;
 			case C_HOLD:      sync_selection(); cmd_queued(43, key_shift()); break;
 			case C_BUILDMENU: menu = 1; refresh_card(); break;
@@ -2315,10 +2390,16 @@ struct play_ui : ui_functions {
 		if (target && unit_hidden_by_fog(target)) target = nullptr;   // can't target through fog
 		// A unit target gets only the target flash; the ground circle is for ground orders
 		// (matches the right-click path — both at once looked wrong on attack clicks).
+		if (pending_targ == T_SPELL && pending_spell_order == Orders::MedicHeal &&
+		    (!primary_selected() || !medic_can_heal_target(primary_selected(), target))) {
+			raise_error(a_string("Cannot heal this target"));
+			return;
+		}
 		if (target && pending_targ != T_PATROL) flash_target(target);
 		else show_marker(pos);
 		bool group_mines = pending_targ == T_SPELL && pending_spell_order == Orders::PlaceMine;
-		if (pending_targ == T_UNLOAD) sync_subgroup();
+		bool group_heal = pending_targ == T_SPELL && pending_spell_order == Orders::MedicHeal;
+		if (group_heal || pending_targ == T_UNLOAD) sync_subgroup();
 		else if (pending_targ == T_SPELL && !group_mines) sync_primary();
 		else sync_selection();
 		bool q = key_shift();
@@ -2344,7 +2425,7 @@ struct play_ui : ui_functions {
 		case T_REPAIR: cmd_order(Orders::Repair, pos, target, q); break;
 		case T_RALLY:  cmd_order(target ? Orders::RallyPointUnit : Orders::RallyPointTile, pos, target, false); break;
 		case T_UNLOAD: cmd_order(Orders::MoveUnload, pos, target, q); break;
-		case T_SPELL:  cmd_order(pending_spell_order, pos, pending_spell_unit ? target : nullptr, group_mines && q); break;
+		case T_SPELL:  cmd_order(pending_spell_order, pos, pending_spell_unit ? target : nullptr, (group_mines || group_heal) && q); break;
 		}
 		if (unit_t* u = acknowledgement_unit())
 			play_unit_ack(u, u->unit_type->first_yes_sound, u->unit_type->last_yes_sound);
@@ -3161,7 +3242,7 @@ struct play_ui : ui_functions {
 	void edge_scroll() {
 		edge_dir = 0;
 		if (touch_controls && pending_build) return;
-		const int margin = 6, speed = 16;
+		const int margin = 6, speed = edge_speed;
 		int dx = 0, dy = 0;
 		if (requested_edge_dir >= 0) {
 			static const int step[9][2] = {{0, 0}, {0, -1}, {1, -1}, {1, 0}, {1, 1},

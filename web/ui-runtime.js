@@ -67,14 +67,15 @@ export function createMouseCapture(canvas, checkbox, fullscreen, blocked) {
 }
 
 // A single floating tooltip avoids clipping inside scrolling command grids.
-export function createHudTips(root) {
+export function createHudTips(root, delay = () => 0) {
   const tip = document.createElement('div');
   tip.id = 'hud-tip';
   tip.setAttribute('role', 'tooltip');
   tip.hidden = true;
   document.body.append(tip);
-  let owner;
+  let owner, timer;
   const hide = () => {
+    clearTimeout(timer);
     if (owner) {
       const ids = owner.getAttribute('aria-describedby')?.split(/\s+/).filter(id => id !== tip.id);
       if (ids?.length) owner.setAttribute('aria-describedby', ids.join(' '));
@@ -83,11 +84,15 @@ export function createHudTips(root) {
     owner = null;
     tip.hidden = true;
   };
-  const show = target => {
-    const button = target?.closest('#card .cmd, #topbar button, #status .q');
+  const show = (target, immediate = false) => {
+    const button = target?.closest('#card .cmd, #topbar button, #status .q, #play-shortcuts button');
     if (!button) { hide(); return; }
     if (owner === button) return;
     hide();
+    if (!immediate && delay()) {
+      timer = setTimeout(() => { if (button.isConnected) show(button, true); }, delay());
+      return;
+    }
     const content = button.querySelector('.cost');
     if (content) tip.replaceChildren(...Array.from(content.childNodes, node => node.cloneNode(true)));
     else tip.textContent = button.title || button.ariaLabel;
@@ -105,7 +110,7 @@ export function createHudTips(root) {
     if (!document.pointerLockElement && event.pointerType === 'mouse') show(event.target);
   });
   root.addEventListener('focusin', event => {
-    if (event.target.matches(':focus-visible')) show(event.target);
+    if (event.target.matches(':focus-visible')) show(event.target, true);
   });
   root.addEventListener('focusout', hide);
   root.addEventListener('click', hide, true);

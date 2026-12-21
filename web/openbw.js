@@ -19,6 +19,8 @@ const DEV = BUILD.startsWith('__') || location.hostname === 'localhost' || locat
 const { createInterfaceOptions, createGameMenu, shortcuts } = await import('./ui-options.js?v=' + (DEV ? Date.now() : BUILD));
 const { renderIcons, setIcon, createMouseCapture, createHudTips } = await import('./ui-runtime.js?v=' + (DEV ? Date.now() : BUILD));
 const { createLoadingPanel } = await import('./loading.js?v=' + (DEV ? Date.now() : BUILD));
+const { createPlayTools } = await import('./play-tools.js?v=' + (DEV ? Date.now() : BUILD));
+const { setupLibrary, setupLobbyChat } = await import('./setup-tools.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPortraitPlayer } = await import('./portraits.js?v=' + (DEV ? Date.now() : BUILD));
 const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates } = await import('./gameplay-ui.js?v=' + (DEV ? Date.now() : BUILD));
 const { classicCommandPage, classicEdgeScrollDirection, createClassicHud } = await import('./classic-hud.js?v=' + (DEV ? Date.now() : BUILD));
@@ -332,9 +334,15 @@ const zoomMax = () => {
     width / minimumWidth, height / minimumHeight));
 };
 try { zoom = Math.min(zoomMax(), Math.max(1, parseFloat(localStorage.getItem('openbw-zoom')) || 1)); } catch {}
+const minimumZoom = () => {
+  const maximum = Number(interfaceOptions.resolved.resolution);
+  return maximum ? Math.max(1, Math.min(zoomMax(), viewportSize()[1] / maximum)) : 1;
+};
+const viewZoom = () => Math.max(zoom, minimumZoom());
 const winSize = () => {
   const [width, height] = viewportSize();
-  return [Math.max(320, (width / zoom) | 0), Math.max(240, (height / zoom) | 0)];
+  const scale = viewZoom();
+  return [Math.max(320, (width / scale) | 0), Math.max(240, (height / scale) | 0)];
 };
 
 function wireInput(canvas, x) {
@@ -380,7 +388,7 @@ function wireInput(canvas, x) {
       document.activeElement === $('chatinput') || !$('mission-briefing').hidden || document.hidden);
   wireInput.capture = capture;
   const { locked } = capture;
-  const tips = wireInput.tips = createHudTips(document.body);
+  const tips = wireInput.tips = createHudTips(document.body, () => Number(interfaceOptions.resolved.tooltipDelay));
   wireInput.cursorPos = () => [vx | 0, vy | 0];   // for the native cursor overlay
 
   // Reflect a mouse event's modifier flags into the engine's key-state, which is
@@ -430,6 +438,7 @@ function wireInput(canvas, x) {
     tips.show(element);
   };
   const gameMouseButtons = new Set();
+  let draggingMap = false;
   let edgePointer = null, lastEdgeDirection = null;
   wireInput.edgeScrollBlocked = () => true;
   const setEdgeDirection = direction => {
@@ -467,13 +476,19 @@ function wireInput(canvas, x) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearEdgeScrolling(); });
   wireInput.refreshVirtualHover = () => setVirtualHover(locked() ? domUnderCursor() : null);
   canvas.addEventListener('mousemove', (e) => {
+    if (draggingMap) {
+      const bounds = canvas.getBoundingClientRect();
+      x.openbw_pan(Math.round(-e.movementX * canvas.width / bounds.width), Math.round(-e.movementY * canvas.height / bounds.height));
+      return;
+    }
     if (locked()) {
       const r = canvas.getBoundingClientRect();
       const classic = interfaceOptions.resolved.classic;
       const width = classic ? (innerWidth - r.left) * canvas.width / r.width : canvas.width;
       const height = classic ? (innerHeight - r.top) * canvas.height / r.height : canvas.height;
-      vx = Math.max(0, Math.min(width - 1, vx + e.movementX * canvas.width / r.width));
-      vy = Math.max(0, Math.min(height - 1, vy + e.movementY * canvas.height / r.height));
+      const gain = Number(interfaceOptions.resolved.sensitivity) / 100;
+      vx = Math.max(0, Math.min(width - 1, vx + e.movementX * gain * canvas.width / r.width));
+      vy = Math.max(0, Math.min(height - 1, vy + e.movementY * gain * canvas.height / r.height));
       const element = domUnderCursor();
       const overHud = !!element;
       setVirtualHover(element);
@@ -501,10 +516,17 @@ function wireInput(canvas, x) {
       if (domDownEl.id === 'classic-minimap') wireInput.classicMinimapPointer?.('down', ...virtualClient(), e.button, e.shiftKey, e.ctrlKey || e.metaKey);
       return;
     }
+    if (e.button === 1 && interfaceOptions.resolved.middlePan === 'on') {
+      e.preventDefault();
+      draggingMap = true;
+      clearEdgeScrolling();
+      return;
+    }
     gameMouseButtons.add(e.button);
     syncMods(e); const [px, py] = pos(e); x.openbw_mouse_button(1, sdlButton(e.button), px, py, e.detail || 1);
   });
   window.addEventListener('mouseup', (e) => {
+    if (e.button === 1 && draggingMap) { draggingMap = false; return; }
     const domDownEl = hudPresses.get(e.button);
     if (domDownEl) {
       hudPresses.delete(e.button);
@@ -588,6 +610,7 @@ function wireInput(canvas, x) {
   };
   wireInput.shortcutError = shortcutError;
   wireInput.releaseKeys = () => {
+    draggingMap = false;
     cancelHudPresses();
     tips.hide();
     clearEdgeScrolling();
@@ -608,7 +631,7 @@ function wireInput(canvas, x) {
     x.openbw_render(performance.now());
   };
   const key = (down) => (e) => {
-    if ($('overlay').style.display !== 'none') return;
+    if ($('overlay').style.display !== 'none' || !$('mission-briefing').hidden || $('gameover').classList.contains('show')) return;
     let press = down;
     if (e.code === 'CapsLock') {
       const state = e.getModifierState('CapsLock');
@@ -642,6 +665,7 @@ function wireInput(canvas, x) {
       .filter(row => !wireInput.menu?.isOpen || ['global:cancel', 'global:alternate-cancel',
         'ui:settings', 'ui:pause', 'ui:sound', 'ui:fullscreen', 'ui:objectives'].includes(row.id));
     if (!matches.length) return;
+    if (matches.length === 1 && matches[0].id.startsWith('ui:quick-') && $('menu-save').hidden) return;
     e.preventDefault();
     if (matches.length > 1) {
       shortcutError(`Conflicting shortcut ${shortcuts.formatChord(shortcuts.eventChord(e))}: ${matches.map(row => row.label).join(', ')}. Open Options > Hotkeys.`);
@@ -676,10 +700,10 @@ function wireInput(canvas, x) {
   // The zoom renders the engine at window/zoom and lets the pixelated CSS upscale
   // do the rest; 1x (native, the default) is the floor — never more zoomed out.
   // The engine keeps the minimap at constant size via the view scale.
-  let zoomTimer = 0, lastZoomApply = 0, appliedZoom = zoom;
+  let zoomTimer = 0, lastZoomApply = 0, appliedZoom = viewZoom();
   const updateZoomButtons = () => {
-    $('touch-zoom-out').disabled = zoom <= 1;
-    $('touch-zoom-in').disabled = zoom >= zoomMax();
+    $('touch-zoom-out').disabled = zoom <= minimumZoom();
+    $('touch-zoom-in').disabled = viewZoom() >= zoomMax();
     const bounds = canvas.getBoundingClientRect();
     const scaleX = bounds.width / x.openbw_framebuffer_width();
     const scaleY = bounds.height / x.openbw_framebuffer_height();
@@ -710,7 +734,8 @@ function wireInput(canvas, x) {
     if (signature === lastHUDLayout) return;
     lastHUDLayout = signature;
     const info = !!heading && !!card.closest('#hud') && !card.classList.contains('building-menu');
-    const gapLeft = mapRight + 8, gapRight = cardBounds.left - 8;
+    const leftPanel = document.body.dataset.panelSide === 'left';
+    const gapLeft = mapRight + 8, gapRight = leftPanel ? innerWidth - 8 : cardBounds.left - 8;
     const stacked = info && gapRight - gapLeft < (innerWidth > innerHeight ? 96 : 160);
     document.body.classList.toggle('stacked-selection', stacked);
     const count = wires.childElementCount;
@@ -731,7 +756,7 @@ function wireInput(canvas, x) {
     document.body.style.setProperty('--selection-wire-bottom', `${safeBottom + statusHeight + statusGap}px`);
     document.body.style.setProperty('--selection-title-bottom', `${safeBottom + statusHeight + statusGap + wireHeight + wireGap}px`);
     const strip = document.body.classList.contains('touch-building-menu');
-    const raised = !strip && cardBounds.width && (stacked || cardBounds.left < mapRight + 8);
+    const raised = !strip && cardBounds.width && (stacked || leftPanel || cardBounds.left < mapRight + 8);
     const bottom = raised ? safeBottom + Math.max(mapHeight, infoHeight) + 8 : safeBottom;
     document.body.style.setProperty('--hud-bottom', `${bottom}px`);
     const top = Math.max($('resources').getBoundingClientRect().bottom, $('topbar').getBoundingClientRect().bottom) + 8;
@@ -753,10 +778,10 @@ function wireInput(canvas, x) {
   const applyZoom = () => {
     zoomTimer = 0;
     lastZoomApply = performance.now();
-    const k = appliedZoom / zoom;
+    const k = appliedZoom / viewZoom();
     if (k === 1) return;
-    appliedZoom = zoom;
-    if (x.openbw_set_view_scale) x.openbw_set_view_scale(zoom);
+    appliedZoom = viewZoom();
+    if (x.openbw_set_view_scale) x.openbw_set_view_scale(appliedZoom);
     x.openbw_resize(...winSize());
     // Zoom towards the cursor: the resize keeps the camera's top-left corner, so
     // pan by the cursor's shift to keep the map point under it fixed (the engine
@@ -767,7 +792,7 @@ function wireInput(canvas, x) {
     updateZoomButtons();
   };
   const setZoom = (value) => {
-    zoom = Math.min(zoomMax(), Math.max(1, value));
+    zoom = Math.min(zoomMax(), Math.max(minimumZoom(), value));
     try { localStorage.setItem('openbw-zoom', zoom.toFixed(2)); } catch {}
     const since = performance.now() - lastZoomApply;
     if (since >= 30) { clearTimeout(zoomTimer); applyZoom(); }
@@ -779,8 +804,8 @@ function wireInput(canvas, x) {
     clearTimeout(zoomTimer);
     zoomTimer = 0;
     zoom = Math.min(zoom, zoomMax());
-    appliedZoom = zoom;
-    if (x.openbw_set_view_scale) x.openbw_set_view_scale(zoom);
+    appliedZoom = viewZoom();
+    if (x.openbw_set_view_scale) x.openbw_set_view_scale(appliedZoom);
     x.openbw_resize(...winSize());
     updateZoomButtons();
   };
@@ -795,7 +820,7 @@ function wireInput(canvas, x) {
       return;
     }
     if (e.ctrlKey || e.metaKey) {
-      setZoom(zoom * Math.exp(-e.deltaY * 0.01));
+      setZoom(viewZoom() * Math.exp(-e.deltaY * 0.01));
       return;
     }
     const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.height : 1;
@@ -892,7 +917,7 @@ function wireInput(canvas, x) {
   for (const [id, factor] of [['touch-zoom-out', 1 / 1.2], ['touch-zoom-in', 1.2]]) {
     $(id).onclick = () => {
       vx = canvas.width / 2; vy = canvas.height / 2;
-      setZoom(zoom * factor);
+      setZoom(viewZoom() * factor);
     };
   }
   updateZoomButtons();
@@ -1109,7 +1134,10 @@ async function boot(session) {
   let muted = false;
   try { muted = localStorage.getItem('openbw-muted') === '1'; } catch {}
   const ensureAudio = () => {
-    if (audioCtx) { audioCtx.resume(); return; }
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended' && $('briefing-pause').textContent !== 'Resume') audioCtx.resume();
+      return;
+    }
     try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
     catch (e) { console.warn('[audio] no AudioContext — running silent:', e && e.message); return; }
     masterGain = audioCtx.createGain();
@@ -1176,7 +1204,7 @@ async function boot(session) {
   const soundChannels = [];  // channel -> { source, gain, playing }
   const pendingPlay = {};    // id -> {channel, volume} requested before decode finished
   const gainFor = (v) => Math.min(1, Math.max(0, v / 128));
-  const playBuffer = (buf, channel, volume) => {
+  const playBuffer = (buf, channel, volume, speaker) => {
     if (!audioCtx) return;
     const prev = soundChannels[channel];
     if (prev && prev.source) { try { prev.source.stop(); } catch {} }
@@ -1185,7 +1213,7 @@ async function boot(session) {
     const gain = audioCtx.createGain();
     gain.gain.value = gainFor(volume);
     source.connect(gain).connect(channel >= narrationChannel - 1 ? narrationGain : effectsGain);
-    const rec = { source, gain, playing: true };
+    const rec = { source, gain, speaker, playing: true };
     source.onended = () => { if (soundChannels[channel] === rec) rec.playing = false; };
     soundChannels[channel] = rec;
     source.start();
@@ -1197,7 +1225,7 @@ async function boot(session) {
       // A play requested while still decoding would be silently dropped
       // (a one-shot sound like a selection ack) — fire it now that it's ready.
       const p = pendingPlay[id];
-      if (p) { delete pendingPlay[id]; playBuffer(b, p.channel, p.volume); }
+      if (p) { delete pendingPlay[id]; playBuffer(b, p.channel, p.volume, p.speaker); }
     }, () => {});
   };
   const audio = {
@@ -1211,8 +1239,9 @@ async function boot(session) {
     },
     js_sound_play(id, channel, volume) {
       if (id < 0 || recovering) return;
-      if (soundBuffers[id]) playBuffer(soundBuffers[id], channel, volume);
-      else pendingPlay[id] = { channel, volume };   // decode still in flight
+      const speaker = x.openbw_portrait_speaker?.() ?? -1;
+      if (soundBuffers[id]) playBuffer(soundBuffers[id], channel, volume, speaker);
+      else pendingPlay[id] = { channel, volume, speaker };
     },
     js_sound_is_playing: (channel) => (soundChannels[channel] && soundChannels[channel].playing ? 1 : 0),
     js_sound_stop(channel) {
@@ -1294,6 +1323,10 @@ async function boot(session) {
     x.openbw_init(...winSize(), slots[0].race, slots[0].slot);
   }
   hb('boot:engine-ready');
+  if (!session.mission && !link && !session.bot) {
+    if (session.practice?.resources) x.openbw_debug_resources(2000, 1000);
+    if (session.practice?.reveal) x.openbw_reveal_map();
+  }
   // Attach the BWAPI read-view so the bot can drive its slot (vs-Computer only).
   if (session.bot) { hb('boot:bot-attach'); x.openbw_bot_attach(session.bot.slot); hb('boot:bot-attached'); }
   // Bot-vs-bot spectate: reveal the whole map and stand up the second bot on a shadow
@@ -1308,6 +1341,7 @@ async function boot(session) {
   }
   const applyCommandPresentation = () => {
     const options = interfaceOptions.resolved;
+    x.openbw_view_settings?.(Number(options.edgeSpeed), ['selected', 'damaged', 'all'].indexOf(options.bars));
     x.openbw_set_command_presentation(options.commands === 'contextual' ? 1 : 2,
       options.buildings === 'strip' ? 1 : 2, options.unavailable === 'hide' ? 1 : 2);
   };
@@ -1315,7 +1349,7 @@ async function boot(session) {
   wireInput(canvas, x);
   // View zoom + native cursor overlay (feature-detected: a stale module falls back
   // to the engine-drawn cursor and a zoom-scaled minimap).
-  if (x.openbw_set_view_scale) x.openbw_set_view_scale(zoom);
+  if (x.openbw_set_view_scale) x.openbw_set_view_scale(viewZoom());
   if (x.openbw_set_external_cursor && x.openbw_cursor_rgba) x.openbw_set_external_cursor(1);
 
   // Settings popup (⚙, top-left). Order/rally lines are off by default; the choice
@@ -1418,6 +1452,14 @@ async function boot(session) {
   const PLAYER_COLORS = ['#f40404', '#0c48cc', '#2cb494', '#88409c', '#f88c14', '#703014', '#cce0d0', '#fcfc38'];
   let gameOverShown = false;
   const toMainMenu = () => location.replace(session.mission ? campaignMenuAddress(session.mission.id) : location.origin + location.pathname + '?campaign=0');
+  if (!link && !session.mission && !session.mapFile?.startsWith('custom:')) {
+    $('restart-sandbox').hidden = false;
+    $('restart-sandbox').onclick = () => {
+      if (confirm('Restart with the last saved sandbox setup? The current game will end.')) {
+        location.replace(`${location.pathname}?campaign=0&restart=1`);
+      }
+    };
+  }
   const showGameOver = (title, won) => {
     if (gameOverShown) return;
     wireInput.capture.release();
@@ -1427,7 +1469,8 @@ async function boot(session) {
     if (session.mission) {
       stopNarration();
       $('mission-caption').hidden = true;
-      if (!campaignDebug) campaignSaves().then(storage => storage.deleteCampaignSave(`auto:${session.mission.id}`)).catch(() => {});
+      if (won && !campaignDebug) campaignSaves().then(storage => storage.deleteCampaignSave(`auto:${session.mission.id}`))
+        .catch(error => console.warn('Could not clear the completed mission autosave', error));
       if (won && !campaignDebug) {
         try { saveCampaignVictory(session.mission.id, readCString(x.openbw_mission_string(x.openbw_mission_next_scenario()))); }
         catch { $('go-progress').textContent += ' Progress could not be saved.'; }
@@ -1455,7 +1498,9 @@ async function boot(session) {
     const t = $('go-title');
     t.textContent = title;
     t.className = won === true ? 'win' : won === false ? 'lose' : '';
+    gameMenu.close();
     $('gameover').classList.add('show');
+    $('go-close').focus({preventScroll: true});
     // The game's decided — you can't concede one you've already won or lost, so the
     // settings menu's "Resign" turns into "Back to main menu".
     resignArmed = false;
@@ -1910,6 +1955,11 @@ async function boot(session) {
   let portraitPlayer;
   const getPortraitPlayer = () => portraitPlayer ??= createPortraitPlayer(assets, instantiateWasm, makeWasi);
   const classicHud = createClassicHud({ engine: x, options: interfaceOptions, race: x.openbw_player_race(), iconURL, wireInput,
+    speaking: () => {
+      const id = x.openbw_portrait_unit?.();
+      if (id === undefined) return null;
+      return id >= 0 && soundChannels.some(record => record?.playing && record.speaker === id);
+    },
     createPlayer: getPortraitPlayer });
   classicHud.apply();
 
@@ -1930,9 +1980,27 @@ async function boot(session) {
     (interfaceOptions.preferences.objectives === 'menu'
       ? gameMenu.isOpen && gameMenu.page === 'objectives'
       : !gameMenu.isOpen && $('mission-objectives').open);
+  let lastObjectiveText = null;
   const updateObjectives = text => {
     const state = objectiveUpdates.update(text, { viewed: objectivesViewed(), recovering });
-    if ($('mission-objectives-text').textContent !== text) $('mission-objectives-text').textContent = text;
+    if (lastObjectiveText !== text) {
+      const container = $('mission-objectives-text');
+      const checked = new Set([...container.querySelectorAll('input:checked')].map(input => input.value));
+      lastObjectiveText = text;
+      container.replaceChildren();
+      for (const [index, line] of text.split('\n').entries()) {
+        if (index) container.append('\n');
+        if (!/^\s*[-•]\s+\S/.test(line)) { container.append(line); continue; }
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = line;
+        box.checked = checked.has(line);
+        label.title = 'Personal checklist only. Mission progress is tracked separately.';
+        label.append(box, line);
+        container.append(label);
+      }
+    }
     if (state.announce) {
       objectiveNoticeUntil = performance.now() + 5000;
       $('objective-update-announcement').replaceChildren(document.createTextNode('Objectives updated. Open Objectives to review.'));
@@ -1986,6 +2054,7 @@ async function boot(session) {
     }
     x.openbw_mission_ack(lastMissionSequence);
   }
+  let captionLayout = '';
   function updateMissionHud() {
     if (!session.mission || briefingActive) return;
     updateObjectives(missionText(x.openbw_mission_objectives()));
@@ -2004,6 +2073,11 @@ async function boot(session) {
     if (missionTicks >= captionUntil) $('mission-caption').hidden = true;
     const caption = $('mission-caption');
     if (!caption.hidden) {
+      const signature = [innerWidth, innerHeight, captionUntil, $('mission-hud').offsetHeight,
+        $('topbar').offsetHeight, $('resources').offsetHeight, $('hud').offsetHeight,
+        $('wires').offsetHeight, $('status').offsetHeight, classicHud.active, interfaceOptions.resolved.scale].join(':');
+      if (signature === captionLayout) return;
+      captionLayout = signature;
       caption.style.left = '';
       caption.style.width = '';
       caption.style.top = '';
@@ -2046,6 +2120,16 @@ async function boot(session) {
   let briefingPlaying = false, briefingIndex = 0, briefingClock = 0, briefingUntil = 0, briefingLast = 0;
   let briefingActions = [];
   let briefingTalkingUntil = 0;
+  let briefingPaused = false;
+  const briefing = $('mission-briefing');
+  const transcript = $('briefing-transcript');
+  const pauseBriefing = paused => {
+    briefingPaused = paused;
+    briefingLast = performance.now();
+    $('briefing-pause').textContent = paused ? 'Resume' : 'Pause';
+    $('briefing-state').textContent = paused ? 'Paused' : 'Playing';
+    if (audioCtx) (paused ? audioCtx.suspend() : audioCtx.resume()).catch(error => console.warn('Briefing audio unavailable', error));
+  };
   const briefingPortraits = new Map();
   const briefingMovie = $('briefing-movie'), briefingIcon = $('briefing-portrait');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -2073,7 +2157,7 @@ async function boot(session) {
     }
   }
   function briefingFrame(now) {
-    if (!briefingActive || !briefingPlaying) return;
+    if (!briefingActive || !briefingPlaying || briefingPaused) return;
     if (!document.hidden) briefingClock += Math.min(100, Math.max(0, now - briefingLast));
     briefingLast = now;
     while (briefingPlaying && briefingClock >= briefingUntil && briefingIndex < briefingActions.length) {
@@ -2095,11 +2179,19 @@ async function boot(session) {
         briefingUntil = briefingClock + x.openbw_mission_transmission_time(time, amount, modifier);
         showBriefingPortrait(slot, briefingUntil);
       }
+      if (type === 3 || type === 8) {
+        const entry = document.createElement('p');
+        const speaker = type === 8 ? $('briefing-speaker').textContent : '';
+        entry.textContent = (speaker ? `${speaker}: ` : '') + $('briefing-text').textContent;
+        transcript.querySelector('div').append(entry);
+        transcript.hidden = false;
+      }
       if (type === 9 && session.mission.id === 'tutorial') $('briefing-skip-tutorial').hidden = false;
     }
     if (briefingIndex === briefingActions.length && briefingClock >= briefingUntil) {
       briefingPlaying = false;
       briefingTalkingUntil = 0;
+      $('briefing-pause').hidden = $('briefing-advance').hidden = true;
       $('briefing-state').textContent = 'Complete';
       $('briefing-play').querySelector('span').textContent = 'Replay Briefing';
     }
@@ -2118,10 +2210,31 @@ async function boot(session) {
     $('briefing-title').textContent = session.mission.title;
     const objectives = briefingActions.find(action => action[0] === 4);
     if (objectives) $('briefing-objectives').textContent = missionString(objectives[1]);
-    $('mission-briefing').hidden = false;
-    $('briefing-play').focus();
+    briefing.oncancel = event => event.preventDefault();
+    if (!session.resume) {
+      briefing.hidden = false;
+      briefing.showModal();
+      $('briefing-play').focus();
+    }
+    $('briefing-pause').onclick = () => pauseBriefing(!briefingPaused);
+    $('briefing-advance').onclick = () => {
+      stopNarration();
+      pauseBriefing(false);
+      briefingTalkingUntil = 0;
+      do {
+        briefingClock = briefingUntil;
+        const before = transcript.querySelector('div').childElementCount;
+        briefingFrame(performance.now());
+        if (transcript.querySelector('div').childElementCount !== before) break;
+      } while (briefingPlaying);
+    };
     $('briefing-play').onclick = () => {
       stopNarration(); ensureAudio();
+      briefingPaused = false;
+      $('briefing-pause').textContent = 'Pause';
+      $('briefing-pause').hidden = $('briefing-advance').hidden = false;
+      transcript.hidden = true;
+      transcript.querySelector('div').replaceChildren();
       briefingPortraits.clear();
       showBriefingPortrait(undefined);
       briefingIndex = 0; briefingClock = 0; briefingUntil = 0; briefingLast = performance.now();
@@ -2130,9 +2243,11 @@ async function boot(session) {
       $('briefing-text').textContent = '';
     };
     $('briefing-begin').onclick = () => {
+      if (session.restarting && !confirm('Restart this mission? The existing autosave will move into the rotating history. Save a manual copy first if you want to keep it.')) return;
       stopNarration(); ensureAudio();
       briefingPlaying = false; briefingActive = false;
       showBriefingPortrait(undefined);
+      briefing.close();
       $('mission-briefing').hidden = true;
       $('mission-hud').hidden = false;
       x.openbw_mission_begin();
@@ -2305,8 +2420,15 @@ async function boot(session) {
     if (strip && buildMenu) cardEl.querySelector('.command-grid').scrollLeft = scrollLeft;
     wireInput.updateHUDPlacement();
   };
-  interfaceOptions.subscribe(() => {
+  let previousResolution = interfaceOptions.resolved.resolution;
+  interfaceOptions.subscribe(options => {
     classicHud.apply();
+    if (options.resolution !== previousResolution) {
+      previousResolution = options.resolution;
+      const w = x.openbw_framebuffer_width(), h = x.openbw_framebuffer_height();
+      wireInput.resize();
+      x.openbw_pan(Math.round((w - x.openbw_framebuffer_width()) / 2), Math.round((h - x.openbw_framebuffer_height()) / 2));
+    }
     gameMenu.refresh();
     applyCommandPresentation();
     wireInput.syncTouchControls();
@@ -2324,13 +2446,19 @@ async function boot(session) {
       .map(id => `${shortcuts.GLOBAL_SHORTCUTS.find(entry => entry.id === id).label}: ${shortcutHint(id) || 'Unbound'}`).join(' · ');
   }
   updateShortcutHelp();
+  const playTools = createPlayTools(x, interfaceOptions, wireInput.shortcutError, index => {
+    x.openbw_key(1, 48 + index, 0);
+    x.openbw_key(0, 48 + index, 0);
+  }, session.mission ? 16 : 24);
   wireInput.uiAction = id => {
+    if (playTools.action(id)) return true;
     if (id === 'global:cancel') {
       if (gameMenu.isOpen) { gameMenu.back(); return true; }
       if (moreCommands) { moreCommands = false; lastCard = ''; updateCard(); return true; }
       return false;
     }
     if (id === 'ui:pause') { if (!link) pauseBtn.click(); }
+    else if (id === 'ui:quick-save' || id === 'ui:quick-load') $(id.slice(3)).click();
     else if (id === 'ui:settings') settingsBtn.click();
     else if (id === 'ui:sound') muteBtn.click();
     else if (id === 'ui:fullscreen') toggleFullscreen();
@@ -2437,14 +2565,21 @@ async function boot(session) {
         if (box === 64) c.className = 'big';   // padded background around the single big frame
         c.dataset.id = r[0];
         c.dataset.name = r[1];
-        c.onclick = () => x.openbw_debug_select(+c.dataset.id, 0);   // click = select just this unit
+        c.onclick = e => {
+          if (x.openbw_select_wire) x.openbw_select_wire(+c.dataset.id, e.shiftKey, e.ctrlKey || e.metaKey);
+          else x.openbw_debug_select(+c.dataset.id, 0);
+        };
         wiresEl.appendChild(c);
       });
     }
     // tooltips track HP without touching the canvas nodes
     const kids = wiresEl.children;
-    for (let i = 0; i < rows.length && i < kids.length; i++)
-      kids[i].title = `${rows[i][1]} — HP ${rows[i][2]}/${rows[i][3]}`;
+    for (let i = 0; i < rows.length && i < kids.length; i++) {
+      const title = `${rows[i][1]} — HP ${rows[i][2]}/${rows[i][3]}`;
+      if (kids[i].title === title) continue;
+      kids[i].title = title;
+      kids[i].style.setProperty('--hp', `${Math.min(100, 100 * Number(rows[i][2]) / Math.max(1, Number(rows[i][3])))}%`);
+    }
   };
 
   // Producer status: "<progress%>\t<name(training)>\t<queued>…". The progress ticks
@@ -2566,7 +2701,7 @@ async function boot(session) {
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), Number(interfaceOptions.resolved.notificationTime));
   };
 
   // System message log (eliminations…): openbw_messages() is a newline-separated list the
@@ -2637,16 +2772,36 @@ async function boot(session) {
     briefingActive || recovering || over || sessionFailed || classicHud.minimapPanning ||
     document.activeElement === chatInput || (wireInput.touch && x.openbw_cursor() === 2);
 
+  let nextPresentation = 0;
   function renderFrame() {
-    briefingFrame(performance.now());
+    const start = performance.now();
+    if (briefingActive) {
+      briefingFrame(performance.now());
+      // The last canvas image remains visible under the translucent dialog.
+      if (image && iw === x.openbw_framebuffer_width() && ih === x.openbw_framebuffer_height()) {
+        requestAnimationFrame(frame);
+        return;
+      }
+    }
+    const preferredLimit = Number(interfaceOptions.resolved.frameLimit);
+    const limit = interfaceOptions.open && paused ? Math.min(preferredLimit || 15, 15) : preferredLimit;
+    if (limit && !briefingActive && start < nextPresentation - 0.8) {
+      updateCursorOverlay();
+      requestAnimationFrame(frame);
+      return;
+    }
+    nextPresentation = limit ? Math.max(nextPresentation + 1000 / limit, start + 500 / limit) : start;
     wireInput.updateEdgeScrolling();
-    x.openbw_render(performance.now());
+    x.openbw_render(start);
     const w = x.openbw_framebuffer_width(), h = x.openbw_framebuffer_height(), ptr = x.openbw_framebuffer();
     if (w && h && ptr) {
-      if (w !== iw || h !== ih) { iw = w; ih = h; canvas.width = w; canvas.height = h; image = ctx.createImageData(w, h); }
-      image.data.set(new Uint8Array(memory.buffer, ptr, w * h * 4));
+      if (w !== iw || h !== ih) { iw = w; ih = h; canvas.width = w; canvas.height = h; image = null; }
+      // A WebAssembly memory growth detaches the previous view.
+      if (!image || image.data.buffer !== memory.buffer || image.data.byteOffset !== ptr)
+        image = new ImageData(new Uint8ClampedArray(memory.buffer, ptr, w * h * 4), w, h);
       ctx.putImageData(image, 0, 0);
     }
+    if (briefingActive) { requestAnimationFrame(frame); return; }
     updateCard();
     updateWires();
     updateStatus();
@@ -2659,6 +2814,7 @@ async function boot(session) {
     updateMissionHud();
     interfaceOptions.refreshHUD();
     wireInput.updateHUDPlacement();
+    playTools.frame(start);
     requestAnimationFrame(frame);
   }
   function frame() {
@@ -2671,7 +2827,7 @@ async function boot(session) {
     const disk = $('autosave-disk');
     for (const animation of disk.getAnimations()) animation.cancel();
     if (kind === 'autosave') {
-      if (!document.hidden) {
+      if (!document.hidden && interfaceOptions.resolved.saveIndicator !== 'quiet') {
         const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
         disk.animate({ opacity: reduced ? [1, 1] : [0, 1, 1, 0] },
           { duration: reduced ? 1400 : 560, iterations: reduced ? 1 : 2, easing: 'ease-in-out' });
@@ -2683,23 +2839,37 @@ async function boot(session) {
     feedback.classList.toggle('error', kind === 'error');
     feedback.hidden = false;
     clearTimeout(feedbackTimer);
-    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, kind === 'error' ? 8000 : 2200);
+    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, kind === 'error' ? 8000 : Number(interfaceOptions.resolved.notificationTime));
   }
+  let lastAutoTick = -1, autoRevision = session.autoRevision;
+  const preview = document.createElement('canvas');
+  preview.width = 144; preview.height = 84;
   async function saveCurrentGame(key, expectedSavedAt) {
     if (!session.mission || campaignDebug || briefingActive || recovering || over || sessionFailed || x.openbw_outcome()) return;
+    const automatic = key.startsWith('auto:');
+    if (automatic && missionTicks === lastAutoTick) return true;
     const camera = readCString(x.openbw_debug_dump()).match(/camera=(-?\d+),(-?\d+)/);
     const selection = readCString(x.openbw_wires()).trim().split('\n').filter(Boolean).map(line => Number(line.split('\t')[0]));
     const payload = {
       ...saveCompatibility, title: session.mission.title, ticks: missionTicks, frame: x.openbw_frame(), checksum: x.openbw_checksum() >>> 0, savedAt: Date.now(),
+      ...(key.startsWith('slot:') && $('save-name').value.trim() ? { name: $('save-name').value.trim() } : {}),
       turns: missionTurns.map(turn => ({ tick: turn.tick, bytes: turn.bytes.slice() })),
       view: { camera: camera ? [Math.max(0, Number(camera[1])), Math.max(0, Number(camera[2]))] : [0, 0], selection },
       caption: { text: $('mission-caption-text').textContent, speaker: $('mission-caption-speaker').textContent, remaining: $('mission-caption').hidden ? 0 : Math.max(0, captionUntil - missionTicks) },
     };
     try {
       const storage = await campaignSaves();
-      await storage.writeCampaignSave(key, storage.sealCampaignSave(payload), expectedSavedAt);
-      const automatic = key.startsWith('auto:');
-      const label = automatic ? 'Autosaved' : `Saved to slot ${key.split(':')[1]}`;
+      let thumbnail = '';
+      try {
+        preview.getContext('2d').drawImage(canvas, 0, 0, preview.width, preview.height);
+        thumbnail = preview.toDataURL('image/jpeg', .65);
+      } catch (error) { console.warn('Saving without a thumbnail', error); }
+      await storage.writeCampaignSave(key, storage.sealCampaignSave(payload), automatic ? autoRevision : expectedSavedAt, thumbnail);
+      if (automatic) {
+        lastAutoTick = payload.ticks;
+        autoRevision = payload.savedAt;
+      }
+      const label = automatic ? 'Autosaved' : key.startsWith('quick:') ? 'Quick saved' : `Saved to slot ${key.split(':')[1]}`;
       saveFeedback(`${label} at ${new Date(payload.savedAt).toLocaleTimeString()}`, automatic ? 'autosave' : 'success');
       return true;
     } catch (error) {
@@ -2711,6 +2881,22 @@ async function boot(session) {
     $('campaign-save-controls').hidden = false;
     $('menu-save').hidden = false;
     const saveButton = $('save-game');
+    const quickKey = `quick:${session.mission.id}`;
+    $('quick-save').onclick = async () => {
+      $('quick-save').disabled = true;
+      try {
+        if (!await saveCurrentGame(quickKey)) saveFeedback('Quick save unavailable.', 'error');
+      } catch (error) { console.warn('Quick save failed', error); }
+      finally { $('quick-save').disabled = false; }
+    };
+    $('quick-load').onclick = async () => {
+      try {
+        const saved = await (await campaignSaves()).readCampaignSave(quickKey);
+        if (!saved) return saveFeedback('No quick save for this mission.', 'error');
+        if (confirm(`Load quick save from ${new Date(saved.savedAt).toLocaleTimeString()}?`))
+          location.replace(campaignAddress(session.mission.id, quickKey));
+      } catch (error) { saveFeedback(`Quick load failed: ${error.message}`, 'error'); }
+    };
     saveButton.onclick = async () => {
       const key = $('save-slot').value;
       saveButton.disabled = true;
@@ -2729,14 +2915,11 @@ async function boot(session) {
       }
     };
     $('campaign-menu').onclick = async () => {
-      if ($('campaign-menu').dataset.discard === '1') { toMainMenu(); return; }
       try {
         if (!over && !briefingActive && !await saveCurrentGame(`auto:${session.mission.id}`)) return;
         toMainMenu();
-      } catch {
-        $('campaign-menu').dataset.discard = '1';
-        $('campaign-menu').innerHTML = '<i data-lucide="arrow-left"></i>Leave Without Saving';
-        renderIcons($('campaign-menu'));
+      } catch (error) {
+        if (confirm(`${error.message}\nLeave without saving?`)) toMainMenu();
       }
     };
     if (session.resume) {
@@ -2802,7 +2985,7 @@ async function boot(session) {
     }
     const autosave = () => saveCurrentGame(`auto:${session.mission.id}`).catch(error => console.warn('Autosave failed', error));
     const saveTimer = setInterval(autosave, 15000);
-    saveBeforeLeave = autosave;
+    saveBeforeLeave = () => { if (!document.hidden) autosave(); };
     document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
     addEventListener('pagehide', () => clearInterval(saveTimer), { once: true });
     pauseBtn.addEventListener('click', () => { if (paused) autosave(); });
@@ -2861,9 +3044,17 @@ for (const map of MAPS) mapSelect.add(new Option(map.name, map.file));
 
 function renderMapInfo() {
   const m = curMap();
+  $('map-preview').hidden = true;
+  $('solo-position').replaceChildren(new Option('Random', ''));
+  const colors = ['Red', 'Blue', 'Teal', 'Purple', 'Orange', 'Brown', 'White', 'Yellow'];
+  for (let i = 0; i < m.starts; i++) $('solo-position').add(new Option(`Slot ${i+1} · ${colors[i]}`, String(i)));
   $('map-info').textContent = `${m.w}×${m.h} · ${m.tileset} · ${m.starts} players · ${m.file === MAP_LOCAL ? 'Bundled map' : 'Online map'}`;
 }
 function updateHint() {
+  const solo = !$('spectate').checked && slotsBox._opps.every(s => s.value === 'none');
+  $('practice-resources').disabled = $('practice-reveal').disabled = !solo;
+  $('solo-position').disabled = $('spectate').checked;
+  $('load-map').disabled = $('spectate').checked;
   if ($('spectate').checked) { $('lobby-hint').textContent = 'Watch two bots play.'; return; }
   const anyBot = slotsBox._opps.some((s) => s.value !== 'none');
   $('lobby-hint').textContent = anyBot ? '' : 'No opponent — sandbox mode (no win or loss).';
@@ -2908,6 +3099,9 @@ function restoreSetup(setup) {
   $('spectate').checked = setup?.spectate === true;
   renderMapInfo();
   buildSlots();
+  $('solo-position').value = setup?.position ?? '';
+  $('practice-resources').checked = !!setup?.resources;
+  $('practice-reveal').checked = !!setup?.reveal;
   if ([...slotsBox._you.options].some(option => option.value === setup?.player)) slotsBox._you.value = setup.player;
   const slot = slotsBox._opps[setup?.slot];
   if (slot && Object.hasOwn(OPPONENTS, setup.bot)) {
@@ -2919,6 +3113,37 @@ let savedSetup;
 try { savedSetup = JSON.parse(localStorage.getItem(setupKey)); }
 catch (error) { console.warn('Could not read sandbox setup', error); }
 restoreSetup(savedSetup);
+function currentSetup() {
+  const slot = slotsBox._opps.findIndex(option => option.value !== 'none');
+  return { file: mapSelect.value, slot, bot: slotsBox._opps[slot]?.value, player: slotsBox._you.value,
+    spectate: $('spectate').checked, position: $('solo-position').value,
+    resources: $('practice-resources').checked, reveal: $('practice-reveal').checked };
+}
+async function previewTerrain(file) {
+  const assets = await loadAssets(file, null, undefined, (stage, fraction) => {
+    $('library-status').textContent = `${stage}: ${Math.floor(fraction * 100)}%`;
+  });
+  let memory;
+  const env = {
+    js_file_size: index => assets[index].length,
+    js_read_data: (index, dst, start, size) => new Uint8Array(memory.buffer, dst, size).set(assets[index].subarray(start, start + size)),
+    js_sound_load: () => -1, js_sound_play() {}, js_sound_stop() {}, js_sound_is_playing: () => 0, js_sound_set_volume() {},
+  };
+  const { instance } = await instantiateWasm('openbw.wasm', { env, wasi_snapshot_preview1: makeWasi(() => memory) });
+  const x = instance.exports;
+  memory = x.memory;
+  x._initialize();
+  x.openbw_init(640, 480, 1, 0);
+  x.openbw_reveal_map();
+  x.openbw_set_external_minimap(1);
+  x.openbw_render(0);
+  const pixels = x.openbw_external_minimap();
+  if (!pixels) throw new Error('This map has no preview.');
+  const image = new ImageData(x.openbw_external_minimap_width(), x.openbw_external_minimap_height());
+  image.data.set(new Uint8Array(memory.buffer, pixels, image.data.length));
+  return image;
+}
+setupLibrary({maps: MAPS, read: currentSetup, restore: restoreSetup, preview: previewTerrain});
 $('reset-setup').onclick = () => {
   restoreSetup(null);
   try { localStorage.removeItem(setupKey); }
@@ -2999,6 +3224,21 @@ function campaignDecodeCode(code) {
 }
 function campaignApplyCode(code) {
   if (campaignDebug) throw new Error('Progress codes are disabled in debug mode.');
+  const parts = code.trim().toLowerCase().match(/^([a-f0-9]{6})-?([a-f0-9]{6})$/);
+  if (parts) {
+    const progress = campaignProgress();
+    let changed = false;
+    for (const [index, bw] of [false, true].entries()) {
+      const ids = campaignMissionIds.filter(id => id.startsWith('bw') === bw);
+      const cleared = campaignDecodeCode(parts[index + 1]);
+      if (cleared === null || cleared > ids.length) throw new Error('Invalid two-edition progress code.');
+      for (const id of ids.slice(0, cleared)) {
+        if (!progress.victories[id]) changed = progress.victories[id] = true;
+      }
+    }
+    if (changed) saveCampaignProgress(progress);
+    return changed;
+  }
   const completed = campaignDecodeCode(code);
   if (completed === null) throw new Error('Invalid six-character progress code.');
   const progress = campaignProgress();
@@ -3052,7 +3292,7 @@ function selectGameMode(campaign, multiplayer = false) {
   $('mp').hidden = !multiplayer;
   $('map-row').hidden = $('map-info').hidden = campaign;
   $('load-wrap').hidden = multiplayer;
-  for (const id of ['slots', 'spectate-row', 'lobby-hint', 'sandbox-start']) $(id).hidden = campaign || multiplayer;
+  for (const id of ['slots', 'spectate-row', 'lobby-hint', 'sandbox-start', 'sandbox-library', 'practice-options']) $(id).hidden = campaign || multiplayer;
   if (campaign) loadSelectedMission();
 }
 function loadSelectedMission() {
@@ -3087,7 +3327,7 @@ function loadSelectedMission() {
     validateMissionManifest(manifest, missionId, selection.scenario);
     if ($('mission-select').value !== missionId || campaignSelectedAsset(missionId).assetId !== selection.assetId) return;
     campaignManifest = manifest;
-    $('mission-size').textContent = `${(manifest.pack.bytes / 1048576).toFixed(2)} MB${complete ? ' - completed' : ''}`;
+    $('mission-size').textContent = `${['Zerg', 'Terran', 'Protoss'][manifest.race]} · ${(manifest.pack.bytes / 1048576).toFixed(2)} MB${complete ? ' · Completed' : ''}`;
   }).catch(error => { if ($('mission-select').value === missionId) $('mission-size').textContent = error.message; });
 }
 function renderCampaignSelection() {
@@ -3114,6 +3354,12 @@ function renderCampaignSelection() {
       if (label && label !== chapter) {
         const heading = document.createElement('summary'); heading.className = 'campaign-episode'; heading.textContent = label;
         group = document.createElement('details');
+        try { group.open = sessionStorage.getItem(`openbw-episode:${label}`) === 'open'; }
+        catch (error) { console.warn('Episode preference unavailable', error); }
+        group.ontoggle = event => {
+          try { sessionStorage.setItem(`openbw-episode:${label}`, event.currentTarget.open ? 'open' : 'closed'); }
+          catch (error) { console.warn('Could not remember episode', error); }
+        };
         group.append(heading);
         list.append(group); chapter = label;
       }
@@ -3139,11 +3385,21 @@ function renderCampaignSelection() {
     if (radio.disabled || completed.includes(radio.value)) setIcon(state, radio.disabled ? 'lock' : 'check');
   }
   const editionIds = campaignEditionIds($('campaign-edition').value, false);
+  for (const episode of list.querySelectorAll('details')) {
+    const header = episode.querySelector('summary');
+    header.dataset.title ||= header.textContent;
+    const ids = [...episode.querySelectorAll('input')].map(input => input.value).filter(id => editionIds.includes(id));
+    if (ids.length) header.textContent = `${header.dataset.title} · ${Math.round(100 * ids.filter(id => completed.includes(id)).length / ids.length)}%`;
+  }
   const cleared = editionIds.filter(id => completed.includes(id)).length;
   $('campaign-progress').hidden = campaignDebug;
   $('campaign-tools').hidden = campaignDebug;
   $('campaign-codes').hidden = campaignDebug;
-  $('campaign-code').value = campaignProgressCode(campaignSequentialProgress(progress));
+  $('campaign-code').value = [false, true].map(bw => {
+    const ids = campaignMissionIds.filter(id => id.startsWith('bw') === bw);
+    const firstIncomplete = ids.findIndex(id => !progress.victories[id]);
+    return campaignProgressCode(firstIncomplete < 0 ? ids.length : firstIncomplete);
+  }).join('-');
   $('campaign-progress').querySelector('span').textContent = `${cleared} of ${editionIds.length} completed`;
   $('campaign-progress').querySelector('progress').max = Math.max(1, editionIds.length);
   $('campaign-progress').querySelector('progress').value = cleared;
@@ -3176,6 +3432,8 @@ async function exportCampaignSave(key, button, status) {
 }
 
 async function refreshCampaignSaves(mission) {
+  $('campaign-latest').hidden = true;
+  $('save-management').hidden = campaignDebug;
   $('campaign-resume').hidden = true;
   $('resume-time').textContent = '';
   if (campaignDebug) { $('campaign-resume').hidden = true; $('campaign-saves').replaceChildren(); return; }
@@ -3184,6 +3442,12 @@ async function refreshCampaignSaves(mission) {
     const summaries = await storage.listCampaignSaves();
     if ($('mission-select').value !== mission) return;
     const autosave = summaries.find(save => save.key === `auto:${mission}`);
+    const latest = summaries.find(save => save.key.startsWith('auto:') && campaignUnlocked(save.mission));
+    if (latest && latest !== autosave) {
+      $('campaign-latest').hidden = false;
+      $('campaign-latest').textContent = `Continue ${latest.title} · ${new Date(latest.savedAt).toLocaleString()}`;
+      $('campaign-latest').onclick = () => location.replace(campaignAddress(latest.mission, latest.key));
+    }
     $('campaign-resume').hidden = !autosave;
     $('resume-time').textContent = autosave ? `Autosaved ${new Date(autosave.savedAt).toLocaleString()}` : '';
     $('campaign-resume').title = autosave ? `Resume ${autosave.title}` : '';
@@ -3195,21 +3459,30 @@ async function refreshCampaignSaves(mission) {
     for (const save of summaries) {
       const row = document.createElement('div'); row.className = 'campaign-save-row';
       const label = document.createElement('div');
-      const title = document.createElement('strong'); title.textContent = save.title;
+      if (save.thumbnail) {
+        const preview = document.createElement('img');
+        preview.alt = ''; preview.src = save.thumbnail; label.append(preview);
+      }
+      const title = document.createElement('strong'); title.textContent = save.name ? `${save.name} · ${save.title}` : save.title;
       const detail = document.createElement('small');
       const seconds = Math.floor(save.frame / 16);
-      detail.textContent = `${save.key.startsWith('auto:') ? 'Autosave' : `Slot ${save.key.split(':')[1]}`} - ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} - ${new Date(save.savedAt).toLocaleString()}`;
+      const [kind, id] = save.key.split(':');
+      const saveKind = {auto: 'Autosave', older: 'Previous autosave', oldest: 'Older autosave', quick: 'Quick save', slot: `Slot ${id}`}[kind];
+      detail.textContent = `${saveKind} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} · ${new Date(save.savedAt).toLocaleString()}`;
       label.append(title, detail);
       const resume = document.createElement('button'); resume.type = 'button'; resume.title = resume.ariaLabel = `Resume ${save.title}`;
       resume.innerHTML = '<i data-lucide="play"></i>'; resume.disabled = !campaignUnlocked(save.mission);
       resume.onclick = () => location.replace(campaignAddress(save.mission, save.key));
-      const backup = document.createElement('button'); backup.type = 'button'; backup.title = backup.ariaLabel = `Export ${save.title} ${save.key.startsWith('auto:') ? 'autosave' : `slot ${save.key.split(':')[1]}`}`;
+      const backup = document.createElement('button'); backup.type = 'button';
+      backup.title = backup.ariaLabel = `Export ${title.textContent} · ${saveKind}`;
+      resume.title = resume.ariaLabel = `Resume ${title.textContent} · ${saveKind}`;
       backup.innerHTML = '<i data-lucide="download"></i>';
       backup.onclick = () => exportCampaignSave(save.key, backup, $('mission-size'));
-      const remove = document.createElement('button'); remove.type = 'button'; remove.title = remove.ariaLabel = `Delete ${save.title} ${save.key.startsWith('auto:') ? 'autosave' : `slot ${save.key.split(':')[1]}`}`;
+      const remove = document.createElement('button'); remove.type = 'button';
       remove.innerHTML = '<i data-lucide="trash-2"></i>';
+      remove.title = remove.ariaLabel = `Delete ${title.textContent} · ${saveKind}`;
       remove.onclick = async () => {
-        if (remove.dataset.confirm !== '1') { remove.dataset.confirm = '1'; remove.title = remove.ariaLabel = 'Confirm saved game deletion'; $('mission-size').textContent = `Delete ${save.title} saved game?`; return; }
+        if (!confirm(`Delete ${saveKind} for ${title.textContent} from ${new Date(save.savedAt).toLocaleString()}?`)) return;
         try { await storage.deleteCampaignSave(save.key); await refreshCampaignSaves($('mission-select').value); }
         catch (error) { $('mission-size').textContent = `Saved game could not be deleted: ${error.message}`; }
       };
@@ -3218,6 +3491,39 @@ async function refreshCampaignSaves(mission) {
     renderIcons(container);
   } catch (error) { $('mission-size').textContent = `Saved games unavailable: ${error.message}`; }
 }
+$('import-save').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file || campaignDebug) return;
+  event.target.value = '';
+  const status = $('import-status'), key = $('import-slot').value;
+  try {
+    if (file.size > 48 * 1024 * 1024) throw new Error('File exceeds 48 MB.');
+    const storage = await campaignSaves();
+    const value = storage.validateCampaignSave(JSON.parse(await file.text()));
+    const existing = (await storage.listCampaignSaves()).find(save => save.key === key);
+    if (existing && !confirm(`Replace ${existing.title} in slot ${key.split(':')[1]}?`)) return;
+    await storage.writeCampaignSave(key, storage.sealCampaignSave({...value, savedAt: Date.now()}), existing?.savedAt ?? null);
+    status.textContent = `Imported ${value.title}. ${campaignUnlocked(value.mission) ? 'Resume to verify playback.' : 'Unlock this mission to resume.'}`;
+    await refreshCampaignSaves($('mission-select').value);
+  } catch (error) { status.textContent = `Import failed: ${error.message}`; }
+};
+$('save-management').ontoggle = async () => {
+  if (!$('save-management').open) return;
+  try {
+    const db = await idbOpen();
+    let size = 0;
+    const request = db.transaction('assets').objectStore('assets').openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (cursor) {
+        if (String(cursor.key).startsWith('campaign:')) size += cursor.value.byteLength;
+        cursor.continue();
+      } else $('storage-summary').textContent = `Downloaded missions: ${(size / 1048576).toFixed(1)} MB · ${$('campaign-saves').querySelectorAll('.campaign-save-row').length} saves`;
+    };
+    request.onerror = () => { $('storage-summary').textContent = request.error.message; };
+    db.close();
+  } catch (error) { $('storage-summary').textContent = error.message; }
+};
 function validateMissionManifest(manifest, missionId, variant = '') {
   if (manifest.variant !== undefined && typeof manifest.variant !== 'string') throw new Error('Invalid mission variant metadata.');
   if (!campaignSupportedMissionIds.includes(missionId) || manifest.schemaVersion !== 1 || manifest.id !== missionId || !Number.isInteger(manifest.humanSlot) || manifest.humanSlot < 0 || manifest.humanSlot >= 8 || ![0, 1, 2].includes(manifest.race) || !Number.isInteger(manifest.contentVersion) || !Array.isArray(manifest.requirements) || !Array.isArray(manifest.files) || manifest.createStartingUnits !== undefined && typeof manifest.createStartingUnits !== 'boolean') throw new Error('Unsupported mission manifest.');
@@ -3232,6 +3538,7 @@ function campaignFailure(error, recoveryKey = null) {
   console.error('[campaign]', error);
   $('overlay').style.display = 'grid';
   $('controls').style.display = 'none';
+  $('mission-briefing').close();
   $('mission-briefing').hidden = true;
   $('load-fresh').hidden = !campaignSupportedMissionIds.includes($('mission-select').value);
   const backup = $('load-export-save');
@@ -3288,6 +3595,16 @@ $('campaign-start').onclick = async () => {
     if (!campaignSupportedMissionIds.includes(missionId)) throw new Error('Unsupported mission selection.');
     if (!campaignUnlocked(missionId)) throw new Error('Complete the preceding missions first.');
     const parameters = new URLSearchParams(location.search);
+    let autoRevision = null;
+    if (!campaignDebug) {
+      try {
+        const summaries = await (await campaignSaves()).listCampaignSaves();
+        autoRevision = summaries.find(save => save.key === `auto:${missionId}`)?.savedAt ?? null;
+      } catch (error) {
+        console.warn('Cannot check previous autosaves', error);
+        if (!confirm(`Saved games unavailable: ${error.message}\nStart without guaranteed autosaving?`)) return returnToStartup();
+      }
+    }
     const resumeKey = campaignDebug ? null : parameters.get('resume') || (parameters.get('autostart') === '1' && parameters.get('fresh') !== '1' ? `auto:${missionId}` : null);
     let resume = null;
     if (resumeKey) {
@@ -3312,7 +3629,8 @@ $('campaign-start').onclick = async () => {
     address.searchParams.set('autostart', '1');
     history.replaceState(null, '', address);
     $('controls').style.display = 'none';
-    await boot({ mission: campaignManifest, resume, signal: campaignDownload.signal, slots: [{ slot: campaignManifest.humanSlot, race: campaignManifest.race }], mySlot: campaignManifest.humanSlot });
+    await boot({ mission: campaignManifest, resume, autoRevision, restarting: !!autoRevision && !resume,
+      signal: campaignDownload.signal, slots: [{ slot: campaignManifest.humanSlot, race: campaignManifest.race }], mySlot: campaignManifest.humanSlot });
   } catch (error) { campaignFailure(error, recoveryKey); }
 };
 $('campaign-delete').onclick = async () => {
@@ -3395,9 +3713,19 @@ function sandboxFailure(error) {
 $('start-game').onclick = () => {
   $('controls').style.display = 'none';
   const file = mapSelect.value;
-  const slot = slotsBox._opps.findIndex(option => option.value !== 'none');
-  const setup = { file, slot, bot: slotsBox._opps[slot]?.value, player: slotsBox._you.value, spectate: $('spectate').checked };
+  const setup = currentSetup();
   const start = async session => {
+    if (session.bot) {
+      for (const module of new Set([session.bot.module, session.bot2?.module].filter(Boolean))) {
+        const response = await fetch(`./${module}`, { method: 'HEAD' });
+        if (response.status === 404 || response.status === 410) {
+          $('controls').style.display = 'block';
+          $('lobby-hint').textContent = `${module} is not installed. Choose another opponent or select None.`;
+          $('lobby-hint').scrollIntoView({block:'nearest'});
+          return;
+        }
+      }
+    }
     await boot(session);
     try { localStorage.setItem(setupKey, JSON.stringify(setup)); }
     catch (error) { console.warn('Could not remember sandbox setup', error); }
@@ -3421,9 +3749,14 @@ $('start-game').onclick = () => {
   // Randomise which start location each player gets (slot = start location = colour).
   const botSel = slotsBox._opps.find((s) => s.value !== 'none');
   const picks = pickStartSlots(botSel ? 2 : 1, starts);
+  if (setup.position !== '' && Number(setup.position) < starts) {
+    const chosen = Number(setup.position);
+    if (picks[1] === chosen) picks[1] = picks[0];
+    picks[0] = chosen;
+  }
   // resolveRace turns the Random sentinel (-1) into a concrete race.
   const slots = [{ slot: picks[0], race: resolveRace(+slotsBox._you.value) }];
-  const session = { slots, mySlot: picks[0], mapFile: file };
+  const session = { slots, mySlot: picks[0], mapFile: file, practice: setup };
   if (botSel) {
     const o = OPPONENTS[botSel.value];
     slots.push({ slot: picks[1], race: o.race });
@@ -3432,6 +3765,11 @@ $('start-game').onclick = () => {
   // No bot -> a single occupied slot -> the sim runs non-competitive (no auto win/lose).
   start(session).catch(sandboxFailure);
 };
+
+if (new URLSearchParams(location.search).get('restart') === '1' && $('mode-sandbox').ariaSelected === 'true') {
+  history.replaceState(null, '', location.pathname + '?campaign=0');
+  queueMicrotask(() => $('start-game').click());
+}
 
 // Load any .scx/.scm from disk (read locally, never uploaded): You on slot 0, a computer
 // opponent on slot 1 if one is selected above.
@@ -3444,7 +3782,7 @@ $('map-file').addEventListener('change', async (e) => {
     const id = 'custom:' + f.name;
     mapCache.set(id, bytes);   // fetchMap returns this straight from cache — no network
     const slots = [{ slot: 0, race: resolveRace(+slotsBox._you.value) }];
-    const session = { slots, mySlot: 0, mapFile: id };
+    const session = { slots, mySlot: 0, mapFile: id, practice: currentSetup() };
     const botSel = slotsBox._opps.find((s) => s.value !== 'none');
     if (botSel) { const o = OPPONENTS[botSel.value]; slots.push({ slot: 1, race: o.race }); session.bot = { slot: 1, module: o.module }; }
     $('controls').style.display = 'none';
@@ -3495,11 +3833,11 @@ for (const sel of mp.r) fillRaces(sel);
 function probeMeleeMaps() {
   if (mapProbesStarted) return;
   mapProbesStarted = true;
-  MAPS.slice(1).forEach(async (m, i) => {
+  MAPS.slice(1).forEach(async m => {
+    const option = [...mapSelect.options].find(o => o.value === m.file);
     try {
       const response = await fetch(m.file, { method: 'HEAD' });
       if (response.status === 404 || response.status === 410) {
-        const option = mapSelect.options[i + 1];
         option.text = `${m.name} (unavailable)`;
         option.disabled = true;
         if (mapSelect.value === m.file) {
@@ -3511,7 +3849,7 @@ function probeMeleeMaps() {
       }
     } catch (error) {
       // Some sources allow downloads but reject HEAD. Leave the real download available.
-      mapSelect.options[i + 1].text = `${m.name} (unverified)`;
+      option.text = `${m.name} (unverified)`;
     }
   });
 }
@@ -3525,6 +3863,7 @@ let mpRoom = null, mpConnected = false, mpExpiryTimer = 0, mpConnectionTimer = 0
 let mpCountdownTimer = 0, mpCountingDown = false;
 let mpSetupGeneration = 0;
 let mpPlayer = 0, mpCapacity = 2, mpRosterVersion = 0, mpLobbyVersion = 0, mpServerVersion = -1;
+const lobbyChat = setupLobbyChat(() => mpLink, () => mpPlayer);
 let mpStarted = false, mpAdmissionLocked = false, mpSealing = false, mpCode = '';
 const mpMembers = Array(8).fill(null), mpOffers = new Map(), mpPeerTimers = new Map();
 const mpReadyFlags = Array(8).fill(false), mpRaceRevisions = Array(8).fill(0);
@@ -3558,6 +3897,7 @@ function mpSetRole(role) {
   return true;
 }
 function mpResetRole() {                    // let the user try again after a failure
+  lobbyChat.clear();
   mpSetupGeneration++;
   mpLoadController?.abort(); mpLoadController = null; mpPrepared = null;
   for (let index = 0; index < 8; index++) mpLoadStates[index] = { phase: 'Waiting', percent: 0, stagePercent: 0, ready: false };
@@ -3589,6 +3929,7 @@ function mpResetRole() {                    // let the user try again after a fa
 const mpNet = () => import('./net.js?v=' + BUILD);
 
 const mpBoot = (slots, mySlot, playerSlots) => {
+  lobbyChat.clear();
   if (!mpCanStart()) { mpCancelCountdown(true); return; }
   mpStarted = true;
   const pendingNetwork = { controls: [], closed: [] };
@@ -3617,6 +3958,7 @@ function mpCanStart() { return mpConnected && mpPlayers().length >= 2 && mpMeshR
 function mpEnterLobby() {
   mpHideSteps();
   mpShow(mp.lobby, true);
+  lobbyChat.start();
   mpShow(mp.stepShare, true);
   mpShow(mp.cancel, true);
   mp.out.value = mpCode;
@@ -3776,6 +4118,7 @@ function mpLoadState(message) {
 }
 function mpOnControl(msg, player) {
   if (!mpRole || mpStarted || !mpMembers[player]) return;
+  if (msg.t === 'lobby-chat') { lobbyChat.receive(player, msg.text); return; }
   if (mpRole === 'join') {
     if (player !== 0) return;
     if (msg.t === 'lobby') { mpApplyLobby(msg); return; }
