@@ -80,12 +80,13 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 ### Desktop
 
 - Click a friendly unit to select it; drag to box-select. Shift-click adds to the selection.
+- In either HUD, click a unit in the selection panel to select it alone. Compact uses the space between the minimap and commands before scrolling the group.
 - Right-click ground, resources, or another unit for a contextual order.
 - Use command-card buttons or their configured shortcuts for other actions. A matching letter is highlighted in the name; other keys use a small badge.
 - Hold Shift to queue movement and supported commands, including tank transformations.
 - Esc cancels placement, targeting, or a submenu first. Otherwise, it cancels the last queued production item, or the item in progress if it is the only one.
 - Ctrl + a number assigns a control group; the number recalls it.
-- Pan with the minimap, screen edge, arrow keys, or scroll input. Ctrl + scroll zooms the view. Settings contains pointer-lock and fullscreen options.
+- Pan with the minimap, screen edge, arrow keys, or scroll input. Ctrl + scroll zooms the view. Settings contains pointer-lock options and a fullscreen toggle with matching enter/exit icons.
 
 ### Mobile
 
@@ -99,14 +100,16 @@ Landscape is the primary layout; portrait is supported with less room for the ma
 - **Settings > Controls** contains queue mode, command details, zoom, and control groups. Hold a group button to assign it; tap to recall it.
 - On touch screens, Controls uses labelled order toggles and compact group/zoom rows. **Gesture guide** opens the instructions separately; Back returns to Controls.
 - With Touch controls, tap or drag to preview a building location, then select Confirm. Cancel abandons placement.
+- **Options > Controls > Touch building placement** defaults to **Pan map**. Tap to position the preview, drag to pan beneath it, or tap again to reposition it. Choose **Move outline** to drag the preview directly.
+- Two-finger pan/zoom works during placement in either mode, without cancelling. Camera-drag mode keeps the preview screen-anchored while panning or zooming, with normal snapping to the build grid.
 
 On iPhone, a normal Safari tab may not support fullscreen. Use Safari's **Add to Home Screen** option and launch the app from its icon for a standalone window.
 
 ### Interface Options
 
-Open **Options** in the start menu, or **Settings > Options** during play. On narrow screens, the start-menu navigation is behind the menu button.
+Open **Options** beside the title, or **Settings > Options** during play. The start screen has separate Campaign, Sandbox and Multiplayer tabs. Sandbox remembers the last successful setup in this browser. **Reset setup** selects Weave with no opponents.
 
-The in-game menu keeps common actions on its first page. Objectives, Save game, Controls and More open separate views. Back returns to the first page; Close returns to play. Headers remain accessible while long content scrolls inside the panel. Short landscape screens use two columns for common actions.
+The game menu opens separate views for Objectives, Save game, Controls and Game settings. Fullscreen keeps the system pointer free by default. For continuous edge scrolling, enable **Game settings > Lock mouse to window** and click the map. Opening the menu releases capture. With mouse lock enabled, the browser returns the pointer to the map position where capture started.
 
 - Select Automatic, Touch, or Mouse & Keyboard input independently of the visible action buttons.
 - Choose contextual essentials or full actions. Contextual SCV orders remain available in either mode.
@@ -115,15 +118,37 @@ The in-game menu keeps common actions on its first page. Objectives, Save game, 
 - Hide locked units/buildings or show them disabled.
 - Adjust UI size from 75% to 150%, with Small, Medium and Large presets. Resources scale gently with this setting and the screen width.
 - Campaign speech and briefings start about 15% smaller than the original interface and scale with UI size, including text, portraits and spacing. Readability minimums and viewport bounds limit the smallest/largest sizes; long text scrolls inside its block.
+- **Options > HUD > Briefing portraits** applies to both Compact and Classic. Automatic plays idle and talking clips according to the mission script unless the device requests reduced motion. You can force animation or select static icons. If the decoder or a clip is unavailable, the speaker icon remains visible.
 - Set minimap size independently from 50% to 200%. Its on-screen size stays independent of world zoom.
 - Choose **Objectives location**: expanded/collapsed on screen, or **Settings menu only**. The live objectives appear in exactly one location; mission timers and counters stay on screen. Menu objectives use their own readable page without the standalone overlay decoration.
 - When hidden objectives change, a brief **Objectives updated** button opens them. An unread marker remains until viewed. Initial objectives and save-recovery history do not generate notifications.
 - Pin Pause on screen or keep it in the game menu. Multiplayer cannot be paused.
-- Pin the sound button beside Settings or keep it in the game menu.
+- Pin Sound and Fullscreen beside Settings or keep them in the game menu.
+- Set master, gameplay and mission volume under **Audio**. Mute preserves the volume settings. Choose **Actions > Button style > High contrast** for stronger button outlines.
+- **Reset tab** resets the current category. Select **Apply** to save the changes or **Cancel** to discard them.
+
+Mission progress codes unlock missions, not in-game progress. **Continue** restores the selected mission's autosave. Manual saves ask before replacing an occupied slot. Successful autosaves pulse a disk on Settings twice (one steady indicator with reduced motion). Check the timestamp under **Save game** before leaving.
 
 Options preview immediately. **Apply** saves them in this browser; **Cancel** restores the previous settings. Opening Interface Options pauses a running single-player game and restores its previous pause state on close.
 
 Automatic menu defaults follow the screen's pointer profile, not the most recent mouse or touch event. Switching devices therefore does not change explicitly configured menus.
+
+### Classic Desktop Console
+
+Select **Options > HUD > Desktop HUD > Classic console** for an optional desktop interface. Compact remains the default. Classic requires a mouse/trackpad viewport of at least 960 x 640; smaller windows and touch screens keep the compact interface without losing the saved preference.
+
+- Original Terran, Zerg and Protoss console frames load from the game archives already opened by the engine. Artwork is never bundled with the web files. If a frame is missing, Options reports that the classic layout is using built-in styling.
+- The minimap sits at bottom-left, unit wireframes/status in the middle, and a 3x3 command card at bottom-right. Panel contents use the original dialog coordinates. Widescreen layouts extend only the center panel, preserving frame corners and side-panel proportions.
+- Commands use the original icon-only cells; hover details show action names, keyboard hints, costs and unavailable-action reasons.
+- With Classic active, use **Options > HUD > Unit portraits** to choose static icons (default), **Animated from game files**, or the pixel-art radio preview. Compact has no portrait window.
+- **Animated from game files** plays the idle and response clips from your loaded archives. It uses the 60 × 56 SMK2 portrait format at 10 fps. Selection changes and local orders trigger responses, independently of voice timing. Missing portraits fall back to static icons.
+
+Build the optional portrait decoder separately with `& .\web\build-wasm.ps1 -Portraits` on Windows or `PORTRAITS=1 bash web/build-wasm.sh` on Linux/macOS. The Docker build includes the decoder. The browser loads `web/portraits.wasm` on demand. No video conversion or additional game downloads are required. Set `OPENBW_PORTRAITS=1` to include archive playback in the browser tests.
+- The battlefield extends into the console's lower center opening, right up to its visible frame edge. The taller side panels overlap it. Rendering and mouse input follow the original artwork's outline; panel surfaces block map clicks, while the opening remains playable.
+- Move the mouse to the outer game-window edge to scroll, including across the console. The terrain/console boundary does not trigger scrolling. Menus and minimap dragging suspend edge scrolling.
+- Click or drag the minimap to pan; right-click it for contextual orders. Armed targeted orders and Shift queueing use the normal native command path.
+- Basic and Advanced construction menus remain separate. Cards with more than nine commands use Prev/Next pages; Cancel stays accessible and keyboard shortcuts remain available across pages.
+- UI size scales the console. Minimap size is independent but capped to fit its frame. Mode changes preserve camera center where map bounds allow, retain selection and do not modify the simulation.
 
 ### Keyboard Customization
 
@@ -142,6 +167,7 @@ On wider screens, the command, key and Unbind/Reset tools share one compact row.
 - Browser and operating-system shortcuts cannot all be captured. Common reserved combinations are rejected.
 - Button hints and Controls help reflect the current bindings. Matching single-letter keys highlight the character in the name; other keys use a badge. Escape is displayed as **Esc**, numpad digits as **#7**, for example. The implicit Esc shortcut on Cancel/Back is omitted. Modifier chords retain their full hint.
 - Hiding an action button does not disable its keyboard command, and unbinding a key does not disable its button.
+- Disabled actions explain why they cannot run, through the normal error toast and command details. Research/prerequisite requirements, busy buildings, empty transports and unready/invalid building previews have explicit reasons.
 
 Apply persists keyboard settings with the interface preferences. Cancel discards the edits. Existing alternate-Escape preferences migrate to the **Alternate Cancel / Back** binding.
 
@@ -176,6 +202,12 @@ Games record a Brood War `.rep`; the game-over screen offers **Save replay**. An
 
 ## Development Checks
 
+For browser regressions, serve the local build as described above. Use Python with Playwright and Chromium installed. The tests create isolated browser contexts and do not use your saved games. Set `OPENBW_URL` for another local port, `OPENBW_CHANNEL=msedge` for installed Edge, or `OPENBW_CAMPAIGN=1` to test saving and restoring a prepared `terran01` mission.
+
+```sh
+python web/test_browser.py -v
+```
+
 After rebuilding the browser module, use Node.js 20 or newer to run the headless command regressions:
 
 ```sh
@@ -183,6 +215,7 @@ node web/run-wasm-node.mjs --test-commands
 node web/run-wasm-node.mjs --test-interface
 node web/run-wasm-node.mjs --test-hotkeys
 node web/run-wasm-node.mjs --test-gameplay-ui
+node web/run-wasm-node.mjs --test-classic-hud
 ```
 
 The runner loads the local MPQs and bundled Weave map. It checks queued input, control groups, Esc cancellation, refunds, and tank-mode transitions against the real WebAssembly engine.

@@ -150,8 +150,100 @@ if (process.argv[2] === '--test-interface') {
   const { DEFAULT_UI_OPTIONS, UI_OPTIONS_KEY, validateUIOptions, resolveUIOptions,
     readUIOptions, writeUIOptions, actionButtonSize, resourceFontSize, minimapSize } = await import('./ui-options.js');
   const records = new Map();
+  const { classicHudActive, classicHudMetrics, classicHudLayout, classicCommandPage, classicFrameShape,
+    classicEdgeScrollDirection } = await import('./classic-hud.js');
+  assert.equal(classicHudActive({ hud: 'classic' }, false, 1440, 900), true);
+  for (const [coarse, width, height] of [[true, 1440, 900], [false, 959, 900], [false, 1440, 639]])
+    assert.equal(classicHudActive({ hud: 'classic' }, coarse, width, height), false, 'Classic must not displace mobile or undersized layouts');
+  assert.equal(classicHudActive({ hud: 'compact' }, false, 1440, 900), false);
+  const edgeCases = [[720, 0, 1], [1439, 0, 2], [1439, 450, 3], [1439, 899, 4],
+    [720, 899, 5], [0, 899, 6], [0, 450, 7], [0, 0, 8], [720, 450, 0],
+    [720, 798, 0], [720, 893, 0], [720, 894, 5], [720, 5, 1], [720, 6, 0],
+    [-1, 450, 0], [1440, 450, 0], [720, -1, 0], [720, 900, 0]];
+  for (const [x, y, direction] of edgeCases)
+    assert.equal(classicEdgeScrollDirection(x, y, 1440, 900), direction, `Window edge direction at ${x},${y}`);
+  const classic = resolveUIOptions({ hud: 'classic', layout: 'adaptive', buildings: 'strip', commands: 'contextual' }, false, 1440, 900);
+  assert.deepEqual([classic.classic, classic.layout, classic.buildings, classic.commands], [true, 'grid', 'split', 'full']);
+  const restored = resolveUIOptions({ hud: 'classic', layout: 'adaptive', buildings: 'strip', commands: 'contextual' }, true, 390, 844);
+  assert.deepEqual([restored.classic, restored.layout, restored.buildings, restored.commands], [false, 'adaptive', 'strip', 'contextual']);
+  for (const scale of [75, 100, 150]) for (const height of [640, 900]) {
+    const metrics = classicHudMetrics({ scale, minimap: 200 }, height);
+    assert.ok(metrics.height <= height * .3 && metrics.height >= 120);
+    assert.ok(metrics.minimap <= metrics.height - 16);
+    assert.equal(metrics.reserved + metrics.overlap, metrics.height);
+    assert.equal(metrics.overlap, Math.round(61 * metrics.scale));
+    assert.ok(metrics.reserved < metrics.height, 'The battlefield extends beneath the taller console wings');
+    assert.equal(classicEdgeScrollDirection(480, height - metrics.reserved - 1, 960, height), 0,
+      'The terrain boundary must never activate downward scrolling');
+    assert.equal(classicEdgeScrollDirection(480, height - 1, 960, height), 5,
+      'Downward scrolling starts at the outer window edge at every UI scale');
+    for (const width of [960, 1440, 1920]) {
+      const layout = classicHudLayout(width, metrics);
+      for (const slot of ['map', 'menu', 'info', 'portrait', 'commands']) {
+        const rect = layout[slot];
+        assert.ok(rect.x >= 0 && rect.x + rect.width <= width + .001, `${slot} fits the console width`);
+        assert.ok(rect.y >= 0 && rect.y + rect.height <= metrics.height + .001, `${slot} fits the console height`);
+      }
+      assert.equal(layout.slices[1][2], 1, 'Only a one-pixel center strip widens');
+      assert.ok(layout.slices.every(slice => slice[6] > 0), 'Every artwork slice has a positive destination width');
+      assert.ok(Math.abs(layout.slices.reduce((sum, slice) => sum + slice[6], 0) - width) < .001);
+      assert.equal(layout.portrait.width, 60 * metrics.scale);
+      assert.equal(layout.portrait.height, 56 * metrics.scale);
+    }
+  }
+  const original = classicHudLayout(640, classicHudMetrics({ scale: 100, minimap: 100 }, 900));
+  assert.deepEqual(original.map, { x: 6, y: 33, width: 128, height: 128 });
+  assert.deepEqual(original.info, { x: 160, y: 73, width: 240, height: 88 });
+  assert.deepEqual(original.portrait, { x: 413, y: 95, width: 60, height: 56 });
+  assert.deepEqual(original.commands, { x: 505, y: 44, width: 130, height: 116 });
+  const frame = new Uint8ClampedArray(640 * 480 * 4).fill(64);
+  for (let i = 3; i < frame.length; i += 4) frame[i] = 255;
+  const black = (x, y) => frame.fill(0, (y * 640 + x) * 4, (y * 640 + x) * 4 + 3);
+  for (let y = 315; y < 372; y++) for (let x = 160; x < 400; x++) black(x, y);
+  black(200, 400);
+  const shape = classicFrameShape(frame, 640, 480);
+  assert.equal(shape.opening, 57);
+  assert.equal(frame[(340 * 640 + 200) * 4 + 3], 0, 'The upper connected opening is transparent');
+  assert.equal(frame[(400 * 640 + 200) * 4 + 3], 255, 'Enclosed black panel details stay opaque');
+  assert.equal(frame[(340 * 640 + 80) * 4 + 3], 255, 'The taller wings stay opaque');
+  assert.equal(frame[(372 * 640 + 200) * 4 + 3], 255, 'The lower center panel stays opaque');
+  assert.equal(classicHudMetrics({ scale: 100, minimap: 100 }, 900, shape.opening).reserved, 108);
+  assert.throws(() => classicFrameShape(frame, 320, 480), /Unsupported classic console image/);
+  const shadowFrame = frame.slice();
+  for (let y = 372; y < 379; y++) shadowFrame.set([0, 0, 24, 255], (y * 640 + 200) * 4);
+  shadowFrame.set([24, 24, 24, 255], (315 * 640 + 80) * 4);
+  shadowFrame.set([0, 0, 24, 255], (400 * 640 + 200) * 4);
+  assert.equal(classicFrameShape(shadowFrame, 640, 480).opening, 64);
+  for (let y = 372; y < 379; y++)
+    assert.equal(shadowFrame[(y * 640 + 200) * 4 + 3], 0, 'Near-black exterior shadows must reveal terrain');
+  assert.equal(shadowFrame[(379 * 640 + 200) * 4 + 3], 255, 'The visible frame edge stays opaque');
+  assert.equal(shadowFrame[(315 * 640 + 80) * 4 + 3], 255, 'Dark frame surfaces without an opening stay opaque');
+  assert.equal(shadowFrame[(400 * 640 + 200) * 4 + 3], 255, 'Enclosed navy panel details stay opaque');
+  const darkColumn = frame.slice();
+  for (let y = 372; y < 480; y++) darkColumn.set([0, 0, 24, 255], (y * 640 + 200) * 4);
+  assert.equal(classicFrameShape(darkColumn, 640, 480).opening, 73);
+  assert.equal(darkColumn[(388 * 640 + 200) * 4 + 3], 255, 'Shadow trimming stops above the unit panel');
+  const command = n => `a\tCommand ${n}\t1\t${n}\t0\t0\t1\t\t\t0\tcommand:${n}`;
+  const cancel = '\x1b\tCancel\t1\t236\t0\t0\t1\t\t\t0\tcancel:228:44:61:32';
+  const commands = Array.from({ length: 19 }, (_, n) => command(n));
+  const seen = new Set();
+  for (let page = 0; page < 4; page++) {
+    const result = classicCommandPage([...commands, cancel], page);
+    assert.equal(result.rows.length, 9);
+    assert.equal(result.rows.at(-1), cancel, 'Cancel remains visible on every page');
+    for (const row of result.rows) if (commands.includes(row)) seen.add(row);
+  }
+  assert.equal(seen.size, commands.length, 'Paging must retain every action');
+  assert.equal(classicCommandPage(commands.slice(0, 9), 3).pages, 1);
   const storage = { getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value) };
   assert.deepEqual(readUIOptions(storage), DEFAULT_UI_OPTIONS);
+  for (const key of ['volume', 'effects', 'narration']) {
+    assert.equal(validateUIOptions({ [key]: 0 })[key], 0);
+    assert.throws(() => validateUIOptions({ [key]: 101 }));
+    assert.throws(() => validateUIOptions({ [key]: -1 }));
+  }
+  assert.throws(() => validateUIOptions({ fullscreen: 'always' }));
+  assert.throws(() => validateUIOptions({ appearance: 'unknown' }));
   assert.equal(resolveUIOptions({}, true).commands, 'contextual');
   assert.equal(resolveUIOptions({}, false).commands, 'full');
   assert.equal(resolveUIOptions({}, true).pause, 'pinned', 'Pause stays visible by default; sound stays in the menu');
@@ -162,6 +254,7 @@ if (process.argv[2] === '--test-interface') {
   writeUIOptions(storage, { placement: 'camera' });
   assert.equal(readUIOptions(storage).placement, 'camera', 'Camera placement mode persists');
   assert.throws(() => validateUIOptions({ placement: 'unknown' }));
+  records.clear();
   records.set(UI_OPTIONS_KEY, JSON.stringify({ version: 1, options: { scale: 125 } }));
   assert.equal(readUIOptions(storage).sound, 'menu', 'Older preferences receive the sound placement default');
   assert.equal(readUIOptions(storage).minimap, 100, 'Older preferences receive independent minimap sizing');
@@ -217,7 +310,7 @@ if (process.argv[2] === '--test-interface') {
     };
     const preferences = { input, commands: 'contextual' };
     new Function('window', 'x', 'interfaceOptions', 'wireInput', setup)(window,
-      { openbw_set_touch_controls: value => modes.push(value) }, { preferences }, {});
+      { openbw_set_touch_controls: value => modes.push(value), openbw_set_edge_scroll_direction() {} }, { preferences }, {});
     callbacks.get('pointermove')({ pointerType: 'mouse' });
     callbacks.get('pointerdown')({ pointerType: 'touch' });
     assert.deepEqual(modes, input === 'auto' ? [1, 0, 1] : input === 'touch' ? [1] : [0]);
@@ -739,7 +832,8 @@ const missionId = campaign ? resolveCampaignMission(process.argv[3] || 'terran01
 if (campaign) assert.ok(campaignPackMissions.includes(missionId), 'Unsupported test mission');
 const groupMinesTest = process.argv[2] === '--test-group-mines';
 const defenseCommandsTest = process.argv[2] === '--test-defense-commands';
-const out = campaign || protossSelectionTest || zergMorphTest || groupMinesTest || defenseCommandsTest || process.argv[2] === '--test-commands' ? null : process.argv[2] || 'wasm-shot.ppm';
+const classicHudTest = process.argv[2] === '--test-classic-hud';
+const out = campaign || protossSelectionTest || zergMorphTest || groupMinesTest || defenseCommandsTest || classicHudTest || process.argv[2] === '--test-commands' ? null : process.argv[2] || 'wasm-shot.ppm';
 const mission = campaign ? JSON.parse(readFileSync(`web/data/campaign/${missionId}.json`, 'utf8')) : null;
 
 // Archive index mapping must match wasm_main.cpp's js_file_reader.
@@ -901,6 +995,120 @@ if (out) {
     assert.equal(readRecoveryString(restored.openbw_mission_string(restored.openbw_mission_next_scenario())), expectedNextScenario, 'Recovered authored next-scenario choice matches');
     console.log(`Campaign deterministic recovery passed: ${recordedTicks} service ticks, ${recordedTurns.length} command batches.`);
   }
+} else if (classicHudTest) {
+  const { classicFrameShape, classicHudMetrics } = await import('./classic-hud.js');
+  for (const race of [0, 1, 2]) {
+    const pointer = x.openbw_classic_frame(race);
+    console.log(`Classic race ${race}: ${x.openbw_classic_frame_width()}x${x.openbw_classic_frame_height()}, loaded=${!!pointer}`);
+    assert.ok(pointer, 'The owned retail archives contain the original race console');
+    const rgba = new Uint8Array(memory.buffer, pointer, x.openbw_classic_frame_width() * x.openbw_classic_frame_height() * 4);
+    const colors = new Set();
+    for (let pixel = 0; pixel < rgba.length; pixel += 4) colors.add(`${rgba[pixel]},${rgba[pixel + 1]},${rgba[pixel + 2]}`);
+    assert.ok(colors.size > 16, 'Console rendering must contain actual artwork, not just opaque pixels');
+    const masked = new Uint8ClampedArray(rgba);
+    const shape = classicFrameShape(masked, 640, 480);
+    assert.ok(shape.opening >= 40 && shape.opening <= 64, 'Each original frame has a lower center opening');
+    for (const scale of [75, 100, 150]) {
+      const metrics = classicHudMetrics({ scale, minimap: 100 }, 900, shape.opening);
+      assert.equal(metrics.reserved, metrics.height - Math.round(shape.opening * metrics.scale));
+    }
+    assert.equal(masked[(320 * 640 + 300) * 4 + 3], 0, 'The center reveals the battlefield');
+    let centerEdge = 315;
+    while (centerEdge < 480 && !masked[(centerEdge * 640 + 320) * 4 + 3]) centerEdge++;
+    const edge = (centerEdge * 640 + 320) * 4;
+    assert.ok(Math.max(masked[edge], masked[edge + 1], masked[edge + 2]) > 32,
+      'There must be no opaque near-black strip between terrain and the visible center frame');
+    assert.ok(shape.opening >= centerEdge - 315, 'The battlefield reaches the center frame edge');
+    assert.equal(masked[(388 * 640 + 320) * 4 + 3], 255, 'The black unit-information panel stays opaque');
+    if (race === 1) assert.equal(centerEdge, 375, 'Terran terrain reaches through all seven navy-shadow rows');
+    assert.equal(masked[(479 * 640 + 300) * 4 + 3], 255, 'The panel footer stays opaque');
+    console.log(`Classic race ${race}: center opening ${shape.opening}px, footer ${165 - shape.opening}px`);
+  }
+  x.openbw_set_external_minimap(1);
+  assert.equal(x.openbw_minimap_bounds(2), 0, 'External minimaps must not intercept clicks on the battlefield');
+  x.openbw_set_minimap_size(128);
+  assert.ok(x.openbw_external_minimap());
+  assert.equal(x.openbw_external_minimap_width(), 128);
+  assert.equal(x.openbw_external_minimap_height(), 128);
+  x.openbw_external_minimap_pointer(.5, .5, 1);
+  x.openbw_render(performance.now());
+  assert.equal(x.openbw_camera(0), 1040 - 640);
+  assert.equal(x.openbw_camera(1), 1040 - 400);
+  const units = readRecoveryString(x.openbw_debug_units()).trim().split('\n').map(row => row.split('\t'));
+  const worker = units.find(unit => unit[1] === 'SCV');
+  x.openbw_debug_select(Number(worker[0]), 0);
+  const records = () => {
+    const bytes = new Uint8Array(memory.buffer, x.openbw_out_ptr(), x.openbw_out_len());
+    const result = [];
+    for (let offset = 0; offset < bytes.length;) {
+      const length = bytes[offset] | bytes[offset + 1] << 8; offset += 2;
+      result.push([...bytes.subarray(offset, offset + length)]); offset += length;
+    }
+    return result;
+  };
+  x.openbw_out_clear();
+  x.openbw_key(1, 0, 225); x.openbw_render(performance.now());
+  x.openbw_external_minimap_pointer(.75, .25, 3);
+  const smart = records().find(row => row[0] === 20);
+  assert.ok(smart, 'Classic minimap right-click uses the ordinary contextual command');
+  assert.equal(smart[1] | smart[2] << 8, 1552);
+  assert.equal(smart[3] | smart[4] << 8, 528);
+  assert.equal(smart.at(-1), 1, 'Shift-minimap orders retain queueing');
+  x.openbw_key(0, 0, 225); x.openbw_render(performance.now()); x.openbw_out_clear();
+  const attack = commandShortcuts(readRecoveryString(x.openbw_shortcut_card())).find(row => row.command.startsWith('attack:'));
+  activateCommand(x, attack.command);
+  x.openbw_external_minimap_pointer(.25, .5, 1);
+  assert.equal(records().find(row => row[0] === 21)?.[9], 14, 'Armed Attack targeting through the minimap uses AttackMove');
+  x.openbw_out_clear(); x.openbw_set_paused(1);
+  x.openbw_external_minimap_pointer(.5, .5, 3);
+  assert.equal(x.openbw_out_len(), 0, 'Paused minimap interaction cannot issue orders');
+  x.openbw_set_paused(0);
+  x.openbw_mouse_move(-1, -1); x.openbw_set_hud_cursor(1); x.openbw_render(performance.now());
+  assert.ok(x.openbw_cursor_rgba(), 'Pointer-locked HUD interaction retains a visible cursor');
+  x.openbw_set_hud_cursor(0);
+  assert.equal(x.openbw_cursor_rgba(), 0);
+  const recenter = () => {
+    x.openbw_set_edge_scroll_direction(0);
+    x.openbw_external_minimap_pointer(.5, .5, 1);
+    x.openbw_render(performance.now());
+  };
+  const camera = () => [x.openbw_camera(0), x.openbw_camera(1)];
+  recenter();
+  x.openbw_mouse_move(640, 799); x.openbw_render(performance.now());
+  assert.deepEqual(camera(), [400, 640], 'An external zero direction disables scrolling at the terrain edge');
+  x.openbw_mouse_move(-1, -1); x.openbw_set_hud_cursor(1);
+  x.openbw_render(performance.now());
+  const arrow = new Uint8Array(memory.buffer, x.openbw_cursor_rgba(), x.openbw_cursor_box() ** 2 * 4).slice();
+  const steps = [[0, 0], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+  for (let direction = 0; direction <= 8; direction++) {
+    recenter();
+    const before = camera();
+    x.openbw_set_edge_scroll_direction(direction); x.openbw_render(performance.now());
+    assert.deepEqual(camera(), before.map((value, axis) => value + steps[direction][axis] * 16),
+      `Full-window direction ${direction} preserves native scrolling speed over the HUD`);
+    assert.match(readRecoveryString(x.openbw_debug_dump()), new RegExp(`edge=${direction}\\n`));
+    assert.ok(x.openbw_cursor_rgba(), 'Edge-scroll cursors remain visible above the HUD');
+    if (direction) {
+      const pixels = new Uint8Array(memory.buffer, x.openbw_cursor_rgba(), arrow.length);
+      assert.ok(pixels.some((value, index) => value !== arrow[index]), 'HUD scrolling uses its directional cursor, not the normal arrow');
+    }
+  }
+  recenter(); x.openbw_set_hud_cursor(0);
+  x.openbw_set_edge_scroll_direction(5); x.openbw_render(performance.now());
+  assert.ok(x.openbw_cursor_rgba(), 'Unlocked scrolling also draws its native cursor over the console');
+  x.openbw_set_paused(1);
+  const pausedCamera = camera();
+  x.openbw_render(performance.now());
+  assert.equal(x.openbw_camera(1), pausedCamera[1] + 16, 'Camera scrolling remains available while paused');
+  x.openbw_set_paused(0);
+  recenter();
+  x.openbw_set_edge_scroll_direction(-1);
+  x.openbw_mouse_move(640, 799); x.openbw_render(performance.now());
+  assert.deepEqual(camera(), [400, 656], 'Compact mode restores framebuffer-based edge scrolling');
+  x.openbw_mouse_move(-1, -1); x.openbw_render(performance.now());
+  x.openbw_set_external_minimap(0);
+  assert.equal(x.openbw_minimap_bounds(2), 128, 'Compact minimaps restore when classic mode is disabled');
+  console.log('Original race-console assets, external minimap rendering and camera input passed.');
 } else if (protossSelectionTest) {
   testProtossSelection();
 } else if (zergMorphTest) {
