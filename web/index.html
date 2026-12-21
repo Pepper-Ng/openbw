@@ -37,12 +37,9 @@
   #bar > i { display: block; height: 100%; width: 0; background: #38bdf8; transition: width .2s; }
   #msg { font-size: 13px; color: #94a3b8; min-height: 1.5em; }
   .hint { margin-top: 16px; font-size: 12px; color: #64748b; }
-  #mobilewarn { display: none; margin: 12px 0; padding: 10px 14px; border-radius: 8px;
-    background: rgba(180,83,9,.25); border: 1px solid rgba(245,158,11,.5);
-    color: #fcd34d; font-size: 13px; line-height: 1.5; }
   kbd { background:#1e293b; border-radius:3px; padding:1px 5px; color:#cbd5e1; }
   button { font: inherit; color:#0b1220; background:#38bdf8; border:0; border-radius:6px;
-    padding:8px 16px; cursor:pointer; margin-top:8px; }
+    padding:8px 16px; cursor:pointer; margin:0; }
   a { color:#38bdf8; }
   /* Status bar and command card stack in one bottom-right column, so a card that wraps
      to two lines grows upward and pushes the status bar up instead of hiding under it. */
@@ -62,7 +59,7 @@
   #wires canvas { width: 38px; height: 38px; image-rendering: pixelated; cursor: pointer;
     background: rgba(0,0,0,.5); border-radius: 6px; }
   #wires canvas.big { padding: 6px; border-radius: 10px; }
-  #wires canvas:hover { outline: 1px solid #38bdf8; }
+  #wires canvas:is(:hover, .virtual-hover) { outline: 1px solid #38bdf8; outline-offset: -1px; }
   #card .title { font-weight: 700; color: #e2e8f0; margin-right: 4px; }
   #card .fx { color: #e879f9; font-weight: 600; }   /* status effects: blind, parasite, ensnare, … */
   #card .cmd { position: relative; display: inline-flex; align-items: center; gap: 4px; background: rgba(30,41,59,.9);
@@ -135,16 +132,6 @@
   #touch-controls { display: none; }
   #touch-shortcuts { display: none; }
   #touch-controls svg { width: 22px; height: 22px; pointer-events: none; }
-  #pausebtn, #mute { width: 34px; }
-  /* Pause/play as CSS shapes, not emoji — mobile renders ⏸/▶ as colour emoji even with
-     the text-variation selector. currentColor keeps them the button's grey. */
-  #pausebtn::before { content: ''; display: inline-block; vertical-align: middle; box-sizing: content-box; }
-  #pausebtn:not(.is-paused)::before { width: 4px; height: 13px;
-    border-left: 4px solid currentColor; border-right: 4px solid currentColor; }
-  #pausebtn.is-paused::before { width: 0; height: 0; margin-left: 3px;
-    border-top: 7px solid transparent; border-bottom: 7px solid transparent; border-left: 12px solid currentColor; }
-  #settingsbtn, #helpbtn { width: 30px; }
-  #helpbtn { font: 700 16px system-ui, sans-serif; }
   #settings { position: fixed; top: 52px; left: 12px; z-index: 8; display: none; flex-direction: column; overflow: hidden;
     width: min(340px, calc(100vw - 24px)); max-height: calc(100dvh - 64px);
     box-sizing: border-box; padding: 0; border: 1px solid #37505b; border-radius: 10px;
@@ -314,7 +301,6 @@
     #screen { width: 100%; height: 100%; }
     #overlay { padding: 16px var(--touch-right) var(--touch-bottom) var(--touch-left); }
     #overlay .card { box-sizing: border-box; width: min(100%, 560px); padding: 0 12px; }
-    #mobilewarn { margin: 8px 0; padding: 8px 10px; }
     #map-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; width: 100%; }
     #load-wrap { position: static; transform: none; margin: 0; min-height: 44px;
       display: flex; align-items: center; gap: 4px; }
@@ -383,8 +369,6 @@
     #status { max-width: 100%; box-sizing: border-box; min-height: 0; padding: 0;
       overflow-x: auto; pointer-events: auto; }
     #status .q { padding: 8px 10px; min-height: 28px; }
-    #topbar button { height: 44px; line-height: 44px; }
-    #topbar #pausebtn, #topbar #mute, #topbar #settingsbtn, #topbar #helpbtn { width: 44px; }
     #settings { font-size: 14px; top: calc(var(--touch-top) + 48px);
       left: var(--touch-left); right: auto; width: min(360px, calc(100vw - var(--touch-left) - var(--touch-right)));
       max-height: calc(100dvh - var(--touch-top) - var(--touch-bottom) - 48px); }
@@ -450,7 +434,6 @@
   }
   @media (pointer: coarse) and (orientation: landscape) {
     body { --command-columns: 3; }
-    #mobilewarn { display: none !important; }
   }
   body[data-command-layout="grid"] #hud #card:not(.building-menu):not(.compact-card),
   body[data-buildings="split"] #hud #card.building-menu:not(.compact-card) {
@@ -492,9 +475,6 @@
     width: 8px; height: 8px; flex: none; object-fit: contain; image-rendering: pixelated; }
 </style>
 <style>
-  #play-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 12px 0 20px; }
-  #play-modes button { display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 4px; }
-  #play-modes button[aria-selected="true"] { border-color: #38bdf8; color: #e2f5ff; background: #193744; }
   #play-modes svg, #campaign-setup svg, #load-actions svg { width: 18px; height: 18px; flex-shrink: 0; }
   #controls [hidden], #load-actions[hidden] { display: none !important; }
   #campaign-setup { text-align: left; }
@@ -507,9 +487,6 @@
   #campaign-tools { display: flex; gap: 8px; margin-top: 16px; }
   #campaign-tools button { width: 44px; height: 44px; padding: 10px; border-radius: 4px; }
   #overlay.menu-mode { background: linear-gradient(160deg, #171a1c, #080a0c 70%); scrollbar-gutter: stable; }
-  #overlay.menu-mode:has(#controls[style*="block"]) #bar, #overlay.menu-mode:has(#controls[style*="block"]) #msg { display: none; }
-  #play-modes button[aria-selected="false"] { background: #28353b; color: #aebac2; }
-  #play-modes button[aria-selected="true"] { background: #d7bc83; color: #151a1d; }
   #overlay.menu-mode .card { box-sizing: border-box; width: min(680px, 100%); max-width: 680px; padding: 0 12px; }
   #campaign-setup h2 { font-size: 19px; margin: 20px 0 4px; color: #e2e8f0; }
   #overlay.menu-mode #map-row, #overlay.menu-mode #slots { display: grid; grid-template-columns: 100px minmax(0, 1fr); width: 100%; margin: 0; padding: 12px 8px; box-sizing: border-box; gap: 10px; border-bottom: 1px solid #30383c; }
@@ -574,7 +551,7 @@
   #briefing-title { font-size: clamp(17px, calc(24px * var(--dialogue-scale)), 32px); margin: 0 0 calc(12px * var(--dialogue-scale)); }
   #briefing-speaker-row { display: flex; gap: calc(12px * var(--dialogue-scale)); align-items: center;
     min-height: calc(64px * var(--dialogue-scale)); margin: calc(12px * var(--dialogue-scale)) 0; }
-  #briefing-portrait { width: calc(64px * var(--dialogue-scale)); height: calc(64px * var(--dialogue-scale));
+  #briefing-portrait, #briefing-movie { width: calc(64px * var(--dialogue-scale)); height: calc(64px * var(--dialogue-scale));
     object-fit: contain; image-rendering: pixelated; }
   #briefing-speaker { min-width: 0; overflow-wrap: break-word; font-size: clamp(12px, calc(16px * var(--dialogue-scale)), 24px); }
   #briefing-text, #briefing-objectives { white-space: pre-line; overflow-wrap: break-word; word-break: normal;
@@ -624,7 +601,7 @@
     .briefing-content { margin-top: 0; margin-bottom: 0; }
     #briefing-title { font-size: clamp(15px, calc(18px * var(--dialogue-scale)), 25px); }
     #briefing-speaker-row { min-height: calc(36px * var(--dialogue-scale)); margin: calc(4px * var(--dialogue-scale)) 0; }
-    #briefing-portrait { width: calc(36px * var(--dialogue-scale)); height: calc(36px * var(--dialogue-scale)); }
+    #briefing-portrait, #briefing-movie { width: calc(36px * var(--dialogue-scale)); height: calc(36px * var(--dialogue-scale)); }
     #briefing-text { min-height: 44px; }
     .briefing-actions { margin-top: calc(10px * var(--dialogue-scale)); }
   }
@@ -632,9 +609,7 @@
 <style>
   #start-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
   #start-header h1 { margin: 0; }
-  #start-menu-toggle { display: none; }
-  #start-navigation { display: flex; gap: 6px; justify-content: center; margin: 12px 0; }
-  #start-navigation button, #start-menu-toggle { margin: 0; background: #182b36; color: #dcebf1;
+  #start-navigation button { background: #182b36; color: #dcebf1;
     border: 1px solid #37505b; }
   #options-notice { color: #fbbf24; font-size: 12px; }
   #interface-options { color: #dcebf1; background: #101b23; border: 1px solid #3b5866;
@@ -706,9 +681,7 @@
     display: inline-flex; align-items: center; justify-content: center; line-height: 1;
     width: 36px; height: 36px; padding: 0; box-sizing: border-box; }
   #topbar button svg, #settings .settings-tools button svg { display: block; width: 20px; height: 20px; flex-shrink: 0; }
-  #topbar #pausebtn::before { vertical-align: initial; }
-  #settings #opt-fullscreen { width: 44px; min-height: 44px; margin: 0; padding: 10px; }
-  #sound-dock { display: contents; }
+  #sound-dock, #fullscreen-dock { display: contents; }
   body { --hud-headroom: calc(max(var(--resources-bottom, 56px), calc(var(--touch-top, 0px) + 52px)) + 80px); }
   #hud { bottom: var(--hud-bottom, var(--touch-bottom, 8px)); }
   #mission-hud { top: max(calc(var(--touch-top, 0px) + 52px), var(--resources-bottom, 56px)); }
@@ -812,13 +785,6 @@
   @media (max-width: 600px), (pointer: coarse) and (max-height: 600px) {
     #overlay { padding-top: max(12px, env(safe-area-inset-top)); }
     #start-header { position: relative; }
-    #start-menu-toggle { display: grid; place-items: center; width: 44px; height: 44px; padding: 8px; }
-    #start-navigation { display: none; }
-    #start-navigation.is-open { position: absolute; z-index: 2; right: 12px; top: 62px; display: flex;
-      flex-direction: column; min-width: 180px; margin: 0; padding: 10px; background: #101f28;
-      border: 1px solid #37505b; border-radius: 10px; box-shadow: 0 12px 40px #000a; }
-    #start-navigation button { text-align: left; min-height: 44px; }
-    #mobilewarn { font-size: 12px; margin: 8px 0; padding: 6px 10px; }
     #interface-options { width: 100%; max-width: none; height: 100dvh; max-height: 100dvh;
       margin: 0; border: 0; border-radius: 0; padding: env(safe-area-inset-top) env(safe-area-inset-right)
         env(safe-area-inset-bottom) env(safe-area-inset-left); }
@@ -874,6 +840,85 @@
     background: #263023; color: #ffe8ad; font: 13px system-ui, sans-serif; max-width: min(230px, calc(100vw - 24px)); }
   #objective-update[hidden], #objective-unread-badge[hidden] { display: none; }
 </style>
+<style>
+  #classic-console[hidden], body:not(.playing) #classic-console { display: none !important; }
+  #classic-console { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; height: var(--classic-height);
+    box-sizing: border-box; pointer-events: none; color: #dce5e9; }
+  #classic-frame { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: auto; }
+  body.classic-hud #wrap { height: calc(100dvh - var(--classic-height) + var(--classic-overlap, 0px)); }
+  body.classic-hud #screen { width: 100%; height: 100%; }
+  body.classic-hud #hud { display: none; }
+  body.classic-edge-scroll, body.classic-edge-scroll * { cursor: none !important; }
+  #classic-map-slot { position: absolute; display: grid; place-items: center; }
+  #classic-minimap { display: block; image-rendering: pixelated; touch-action: none; border: 0; cursor: crosshair; }
+  #classic-menu { position: absolute; box-sizing: border-box; min-height: 0; padding: 0 4px; margin: 0;
+    background: #14252ce6; color: #dce5e9; border: 1px solid #536167; font-size: clamp(10px, calc(11px * var(--classic-scale)), 17px); }
+  #classic-info { position: absolute; overflow: hidden; }
+  #classic-unit-details { position: absolute; left: calc(80px * var(--classic-scale)); width: calc(152px * var(--classic-scale));
+    top: 0; min-height: calc(18px * var(--classic-scale)); max-height: calc(36px * var(--classic-scale)); overflow-y: auto; text-align: center;
+    font-size: calc(12px * var(--classic-scale)); line-height: calc(14px * var(--classic-scale)); overflow-wrap: break-word; }
+  #classic-unit-details .title { display: block; font-weight: 600; color: #eef4ed; }
+  #classic-unit-details .stat { display: block; color: #b6d8c8; font-size: calc(10px * var(--classic-scale)); }
+  #classic-unit-vitals { position: absolute; left: 0; top: calc(64px * var(--classic-scale));
+    width: calc(80px * var(--classic-scale)); height: calc(24px * var(--classic-scale)); overflow: hidden;
+    color: #b6d8c8; text-align: center; font-size: calc(10px * var(--classic-scale)); line-height: calc(12px * var(--classic-scale)); }
+  #classic-unit-vitals .stat { display: block; white-space: nowrap; }
+  #classic-info #wires { position: absolute; left: calc(8px * var(--classic-scale)); top: 0;
+    display: grid; place-items: center; width: calc(64px * var(--classic-scale)); height: calc(64px * var(--classic-scale));
+    min-height: 0; min-width: 0; max-height: none; max-width: none; gap: 0; margin: 0; padding: 0; }
+  #classic-info #wires canvas { width: calc(32px * var(--classic-scale)) !important;
+    height: calc(32px * var(--classic-scale)) !important; padding: 0; margin: 0; border: 0; background: transparent; box-sizing: border-box; }
+  #classic-info #wires canvas.big { width: calc(64px * var(--classic-scale)) !important;
+    height: calc(64px * var(--classic-scale)) !important; }
+  #classic-console[data-selection="group"] #wires { top: calc(8px * var(--classic-scale));
+    width: calc(213px * var(--classic-scale)); height: calc(71px * var(--classic-scale));
+    grid-template-columns: repeat(6, calc(33px * var(--classic-scale))); grid-auto-rows: calc(34px * var(--classic-scale));
+    gap: calc(3px * var(--classic-scale)); }
+  #classic-console[data-selection="group"] #classic-unit-details,
+  #classic-console[data-selection="group"] #classic-unit-vitals,
+  #classic-console[data-selection="group"] #status { display: none; }
+  #classic-info #status { position: absolute; left: calc(82px * var(--classic-scale)); top: calc(24px * var(--classic-scale));
+    right: calc(8px * var(--classic-scale)); bottom: calc(4px * var(--classic-scale)); justify-content: flex-start;
+    min-height: 0; min-width: 0; overflow: auto; padding: 0; background: none;
+    font-size: calc(11px * var(--classic-scale)); gap: 4px; }
+  #classic-info #status:empty { display: none; }
+  #classic-portrait { position: absolute; overflow: hidden; }
+  #classic-portrait-image { display: block; min-width: 0; min-height: 0; width: 100%; height: 100%; max-width: 100%; max-height: 100%;
+    object-fit: contain; image-rendering: pixelated; }
+  #classic-portrait-image[hidden] { display: none; }
+  #classic-commands { position: absolute; }
+  #classic-commands #card { display: block; width: 100%; padding: 0; margin: 0; min-height: 0; background: none; }
+  #classic-commands #card .card-heading { display: none; }
+  #classic-commands #card .command-grid { display: grid; width: 100%;
+    grid-template-columns: repeat(3, calc(38px * var(--classic-scale))); grid-auto-rows: calc(36px * var(--classic-scale));
+    gap: calc(4px * var(--classic-scale)) calc(8px * var(--classic-scale)); overflow: visible; max-height: none; }
+  #classic-commands #card .cmd { display: grid; place-items: center;
+    width: calc(38px * var(--classic-scale)); height: calc(36px * var(--classic-scale));
+    min-width: 0; padding: 0; margin: 0; gap: 0; box-sizing: border-box;
+    background: #0000004a; border: calc(1px * var(--classic-scale)) solid transparent; border-radius: 0; }
+  #classic-commands #card .cmd .ico { width: calc(36px * var(--classic-scale)); height: calc(34px * var(--classic-scale));
+    object-fit: contain; margin: 0; }
+  #classic-commands #card .cmd .lbl, #classic-commands #card .shortcut-hint,
+  #classic-commands #card .touch-cost { display: none; }
+  #classic-commands #card .cmd:not(:has(.ico)) .lbl { display: block; max-width: 100%; overflow: hidden;
+    font-size: calc(10px * var(--classic-scale)); line-height: calc(11px * var(--classic-scale)); white-space: normal; text-align: center; }
+  #classic-commands #card .cmd.active { background: #183c4b; box-shadow: inset 0 0 0 1px #38bdf8; }
+  #classic-commands #card .cmd.virtual-hover { background: #294453; }
+  #classic-commands #card .cmd.off.virtual-hover { opacity: 1; }
+  #classic-commands #card .cmd.virtual-hover .cost, #classic-commands #card .cmd.virtual-hover .req { display: block; }
+  #classic-commands #card .cost, #classic-commands #card .req {
+    position: fixed; right: 8px; left: auto; bottom: calc(var(--classic-height) + 8px); transform: none;
+    max-width: min(360px, calc(100vw - 16px)); white-space: normal; box-sizing: border-box;
+  }
+  #classic-commands #card .cost::after { display: none; }
+  #settings .menu-action.virtual-hover { background: #203b48; }
+  #classic-page { position: absolute; right: calc(5px * var(--classic-scale)); top: calc(32px * var(--classic-scale));
+    font: calc(10px * var(--classic-scale)) monospace; color: #dce5e9; }
+  #classic-art-status:empty, #classic-hud-hint:empty { display: none; }
+  #classic-console :focus-visible { outline: 2px solid #7dd3fc; outline-offset: -2px; }
+  #classic-menu, #classic-minimap, #classic-unit-details, #classic-info #wires, #classic-info #status,
+  #classic-commands #card .cmd { pointer-events: auto; }
+</style>
 <style id="mission-hud-layout">
   body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width, 136px) / 2 - 16px); flex-wrap: wrap; }
   #mission-countdown:not([hidden]) { position: fixed; top: max(4px, env(safe-area-inset-top)); left: 50%; right: auto;
@@ -885,8 +930,10 @@
   #hud #status { bottom: var(--selection-bottom, 8px); padding: 0; min-height: 0; background: none; }
   #hud #status:empty { display: none; }
   #hud #status .q { padding: 4px 6px; min-height: 0; }
-  #hud #wires { bottom: var(--selection-wire-bottom, 8px); justify-content: center; min-height: 0;
-    max-height: 64px; flex-wrap: nowrap; overflow-x: auto; }
+  #hud #wires { bottom: var(--selection-wire-bottom, 8px); min-height: 0; max-height: 64px;
+    left: calc(var(--selection-left, 160px) + var(--selection-width, 240px) / 2);
+    transform: translateX(-50%); width: max-content; max-width: var(--selection-width, 240px);
+    justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; pointer-events: auto; }
   #hud #wires canvas { width: 44px; height: 44px; min-width: 44px; max-width: 44px;
     min-height: 44px; max-height: 44px; flex: 0 0 44px; padding: 0; }
   #hud #wires canvas.big { width: 64px; height: 64px; min-width: 64px; max-width: 64px;
@@ -902,13 +949,15 @@
   body.stacked-selection #hud #status .q { flex-shrink: 0; }
   body.stacked-selection #hud #status .q.cur { flex: 0 0 100%; }
 </style>
+<link rel="stylesheet" href="./interface.css?v=__BUILD__">
 </head>
 <body>
 <div id="wrap"><canvas id="screen" width="1280" height="800"></canvas></div>
 <div id="resources"></div>
-<div id="topbar">
-  <button id="pausebtn" title="Pause"></button>
-  <button id="settingsbtn" title="Settings" aria-label="Settings"><i data-lucide="settings"></i></button>
+<div id="save-feedback" role="status" hidden></div>
+<div id="topbar" role="group" aria-label="Game controls">
+  <button id="pausebtn" title="Pause" aria-label="Pause"><i data-lucide="pause"></i></button>
+  <button id="settingsbtn" title="Settings" aria-label="Settings"><i data-lucide="settings"></i><span id="autosave-disk" aria-hidden="true"><i data-lucide="save"></i></span></button>
 </div>
 <section id="settings" role="dialog" aria-labelledby="settings-title" tabindex="-1">
   <header class="settings-heading">
@@ -920,17 +969,16 @@
   <div id="settings-content">
   <div id="settings-page-root" data-menu-page="root">
     <nav class="settings-actions" aria-label="Game menu">
-      <button type="button" id="menu-pause" class="menu-action">Pause game</button>
+      <button type="button" id="menu-pause" class="menu-action"><i data-lucide="pause"></i><span id="menu-pause-label">Pause game</span></button>
       <button type="button" id="menu-objectives" class="menu-action" data-menu-open="objectives" hidden><i data-lucide="list-checks"></i>Objectives</button>
       <button type="button" id="menu-save" class="menu-action" data-menu-open="save" hidden><i data-lucide="save"></i>Save game</button>
       <button type="button" class="menu-action" data-options-open><i data-lucide="sliders-horizontal"></i>Options</button>
       <button type="button" class="menu-action" data-menu-open="controls"><i data-lucide="hand"></i>Controls</button>
-      <button type="button" class="menu-action" data-menu-open="more"><i data-lucide="ellipsis"></i>More</button>
+      <button type="button" class="menu-action" data-menu-open="more"><i data-lucide="sliders-vertical"></i>Game settings</button>
     </nav>
     <div class="settings-tools" role="group" aria-label="Quick settings">
       <span id="sound-dock"><button id="mute" title="Mute sound" aria-label="Mute sound"><i data-lucide="volume-2"></i></button></span>
-      <button id="opt-fullscreen" type="button" title="Fullscreen" aria-label="Fullscreen"><i data-lucide="maximize"></i><span class="sr-only" id="fullscreen-label">Fullscreen</span></button>
-      <button id="helpbtn" type="button" data-menu-open="controls" title="Controls help" aria-label="Controls help"><i data-lucide="circle-help"></i></button>
+      <span id="fullscreen-dock"><button id="opt-fullscreen" type="button" title="Enter fullscreen" aria-label="Enter fullscreen" aria-pressed="false"><i data-lucide="maximize" aria-hidden="true"></i><span class="sr-only" id="fullscreen-label">Enter fullscreen</span></button></span>
     </div>
   </div>
   <section id="settings-page-objectives" data-menu-page="objectives" hidden>
@@ -976,6 +1024,7 @@
     <div class="touch-help">
       <div class="row">Tap to select or give an order. Hold and drag to select a group.</div>
       <div class="row">Two fingers: pan and zoom.</div>
+      <div class="row">Tap to position a building. Drag to pan the map or move the outline, as set in Options &gt; Controls. Two fingers pan and zoom without cancelling.</div>
       <div class="row">Queue orders appends supported commands instead of replacing existing orders.</div>
       <div class="row">Details lets you inspect a command without activating it.</div>
       <div class="row">Tap a group to recall it. Hold a group to save the current selection.</div>
@@ -1005,7 +1054,7 @@
   </section>
   <section id="settings-page-save" data-menu-page="save" hidden>
   <div id="campaign-save-controls" hidden>
-    <label for="save-slot">Save Game</label>
+    <label for="save-slot">Manual save slot</label>
     <select id="save-slot" aria-label="Save slot">
       <option value="slot:1">Slot 1</option>
       <option value="slot:2">Slot 2</option>
@@ -1019,6 +1068,19 @@
   </div>
 </section>
 <div id="hud"><div id="status"></div><div id="wires"></div><div id="card"></div></div>
+<aside id="classic-console" aria-label="Classic command console" hidden>
+  <canvas id="classic-frame" aria-hidden="true"></canvas>
+  <button type="button" id="classic-menu" aria-label="Game menu">Menu</button>
+  <div id="classic-map-slot"><canvas id="classic-minimap" width="128" height="128" aria-label="Minimap: click or drag to pan; right-click to command"></canvas></div>
+  <section id="classic-info" aria-label="Selected unit information"><div id="classic-unit-details"></div><div id="classic-unit-vitals"></div></section>
+  <div id="classic-portrait" role="img" aria-label="Unit portrait">
+    <img id="classic-portrait-image" alt="" hidden>
+    <canvas id="classic-radio" width="60" height="56" hidden></canvas>
+    <canvas id="classic-movie" width="60" height="56" hidden></canvas>
+  </div>
+  <section id="classic-commands" aria-label="Unit commands"></section>
+  <span id="classic-page" aria-live="polite"></span>
+</aside>
 <div id="toast"></div>
 <div id="messages"></div>
 <aside id="mission-hud" hidden>
@@ -1034,7 +1096,11 @@
 <div id="mission-briefing" role="dialog" aria-modal="true" aria-labelledby="briefing-title" hidden>
   <div class="briefing-content">
     <h1 id="briefing-title">Wasteland</h1>
-    <div id="briefing-speaker-row"><img id="briefing-portrait" alt="" hidden><span id="briefing-speaker"></span></div>
+    <div id="briefing-speaker-row">
+      <img id="briefing-portrait" alt="" hidden>
+      <canvas id="briefing-movie" width="60" height="56" aria-hidden="true" hidden></canvas>
+      <span id="briefing-speaker"></span>
+    </div>
     <div id="briefing-text" aria-live="polite"></div>
     <div id="briefing-objectives"></div>
     <div class="briefing-actions">
@@ -1067,46 +1133,46 @@
 <div id="overlay"><div class="card">
   <header id="start-header">
     <h1><a id="home" href="./" title="Start over on a clean URL">OpenBW Web</a></h1>
-    <button id="start-menu-toggle" type="button" aria-label="Open menu" aria-controls="start-navigation" aria-expanded="false"><i data-lucide="menu"></i></button>
+    <nav id="start-navigation" aria-label="Main menu">
+      <button type="button" data-options-open><i data-lucide="settings"></i>Options</button>
+    </nav>
   </header>
-  <nav id="start-navigation" aria-label="Main menu">
-    <button type="button" data-start-mode="campaign">Campaign</button>
-    <button type="button" data-start-mode="sandbox">Sandbox</button>
-    <button type="button" data-options-open>Options</button>
-  </nav>
   <p id="options-notice" role="status" hidden>Interface options could not be loaded. Open Options for details.</p>
-  <div id="bar"><i></i></div>
-  <div id="msg">Preparing…</div>
+  <section id="loading" aria-labelledby="load-title">
+    <h2 id="load-title">Preparing game</h2>
+    <div id="bar" role="progressbar" aria-label="Loading progress"><i></i></div>
+    <div id="load-detail"><span id="msg" role="status">Preparing…</span><span id="load-percent"></span></div>
+    <ol id="load-stages"><li>Game files</li><li>Map</li><li>Engine</li><li>Start</li></ol>
+  </section>
   <div id="load-actions" hidden>
     <button id="load-cancel" type="button" hidden><i data-lucide="x"></i>Cancel</button>
     <button id="load-retry" type="button"><i data-lucide="rotate-cw"></i>Retry</button>
     <button id="load-return" type="button"><i data-lucide="arrow-left"></i>Return</button>
+    <button id="load-copy" type="button" hidden><i data-lucide="copy"></i>Copy details</button>
     <button id="load-export-save" type="button" hidden><i data-lucide="download"></i>Export Save</button>
     <button id="load-fresh" type="button" hidden><i data-lucide="rotate-ccw"></i>Start Fresh</button>
   </div>
-  <div id="mobilewarn">
-    Touch: <b>tap</b> to select or command, <b>hold and drag</b> to box-select,
-    <b>two fingers</b> to pan or zoom. Customize controls in <b>Options</b>.
-  </div>
   <div id="controls" style="display:none">
     <div id="play-modes" role="tablist" aria-label="Game mode">
-      <button id="mode-sandbox" type="button" role="tab" aria-selected="true"><i data-lucide="swords"></i>Sandbox</button>
       <button id="mode-campaign" type="button" role="tab" aria-selected="false"><i data-lucide="book-open"></i>Campaign</button>
+      <button id="mode-sandbox" type="button" role="tab" aria-selected="true"><i data-lucide="swords"></i>Sandbox</button>
+      <button id="mode-multiplayer" type="button" role="tab" aria-selected="false"><i data-lucide="users"></i>Multiplayer</button>
     </div>
     <div id="campaign-setup" hidden>
-      <h2>Campaign</h2>
       <label for="campaign-edition">Campaign edition</label>
       <select id="campaign-edition">
         <option value="sc">StarCraft</option>
         <option value="bw">Brood War</option>
       </select>
-      <p id="campaign-order">Each edition starts independently. Complete numbered missions in story order within that edition.</p>
+      <p id="campaign-order">Complete missions in order. Each edition has its own progress.</p>
       <div id="campaign-progress"><span>0 of 30 completed</span><progress max="30" value="0" aria-label="Campaign progress"></progress></div>
+      <details id="campaign-codes"><summary>Progress codes</summary>
+      <p>Codes unlock numbered missions. To resume a game in progress, use a saved game instead.</p>
       <div id="campaign-code-tools">
         <div><label for="campaign-code">Progress Code</label><div class="campaign-code-row"><input id="campaign-code" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Current campaign progress code"><button id="campaign-code-copy" type="button" title="Copy progress code" aria-label="Copy progress code"><i data-lucide="copy"></i></button></div></div>
         <div><label for="campaign-code-input">Resume Code</label><div class="campaign-code-row"><input id="campaign-code-input" type="text" maxlength="12" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Six-character campaign resume code" placeholder="000000"><button id="campaign-code-apply" type="button" disabled><i data-lucide="log-in"></i>Apply</button></div></div>
         <div id="campaign-code-status" role="status" aria-live="polite"></div>
-      </div>
+      </div></details>
       <select id="mission-select" hidden aria-label="Mission">
         <optgroup label="Terran Campaign">
         <option value="tutorial">Boot Camp (optional tutorial)</option>
@@ -1180,12 +1246,12 @@
         </optgroup>
       </select>
       <div id="campaign-launch">
-        <div id="campaign-launch-info"><strong id="campaign-selected-name">1. Wasteland</strong><div id="mission-size" role="status" aria-live="polite"></div><p id="campaign-tutorial-info" hidden>Boot Camp comes before Wasteland. Play the optional tutorial, or skip it and start the numbered campaign.</p></div>
-        <button id="campaign-resume" type="button" hidden><i data-lucide="play"></i>Resume</button>
-        <button id="campaign-tutorial-choice" type="button" hidden>Play Tutorial</button>
+        <div id="campaign-launch-info"><strong id="campaign-selected-name">1. Wasteland</strong><div id="mission-size" role="status"></div><p id="campaign-tutorial-info" hidden>Learn the controls in Boot Camp or start the first mission.</p><small id="resume-time"></small></div>
+        <button id="campaign-resume" type="button" hidden><i data-lucide="play"></i>Continue</button>
+        <button id="campaign-tutorial-choice" type="button" hidden><i data-lucide="play"></i><span>Play tutorial</span></button>
         <button id="campaign-start" type="button"><i data-lucide="play"></i><span id="campaign-start-label">Start Mission</span></button>
       </div>
-      <fieldset id="campaign-missions"><legend>Missions</legend></fieldset>
+      <fieldset id="campaign-missions" aria-label="Missions"></fieldset>
       <div id="campaign-saves" aria-label="Saved games"></div>
       <div id="campaign-tools">
         <button id="campaign-delete" type="button" title="Delete downloaded missions" aria-label="Delete downloaded missions"><i data-lucide="trash-2"></i></button>
@@ -1193,20 +1259,22 @@
       </div>
     </div>
     <div id="sandbox-start">
-      <div id="sandbox-launch-info"><strong id="sandbox-title">Sandbox</strong><div id="map-info"></div></div>
+      <div id="sandbox-launch-info"><strong id="sandbox-title">Sandbox</strong></div>
+      <button id="reset-setup" type="button">Reset setup</button>
       <button id="start-game"><i data-lucide="play"></i>Start Game</button>
     </div>
     <div id="map-row">
-      <span class="lbl">Map</span>
+      <label for="map-select" class="lbl">Map</label>
       <select id="map-select"></select>
-      <span id="load-wrap">or <label id="load-map" for="map-file">load map file</label></span>
+      <div id="map-info" role="status"></div>
+      <span id="load-wrap"><button id="load-map" type="button"><i data-lucide="folder-open"></i>Open local map</button></span>
       <input type="file" id="map-file" accept=".scx,.scm" hidden>
     </div>
     <div id="slots"></div>
     <label id="spectate-row" style="display:flex;align-items:center;gap:8px;justify-content:center;margin:10px 0;cursor:pointer">
       <input type="checkbox" id="spectate"> Bot vs Bot (spectate)
     </label>
-    <div id="lobby-hint" class="hint"></div>
+    <div id="lobby-hint" class="hint" role="status"></div>
     <div id="mp">
       <h2>Multiplayer</h2>
       <div class="row" id="mp-setup">
@@ -1266,28 +1334,37 @@
         <button id="tab-controls" type="button" role="tab" data-options-tab="controls" aria-selected="true" aria-controls="options-controls">Controls</button>
         <button id="tab-actions" type="button" role="tab" data-options-tab="actions" aria-selected="false" aria-controls="options-actions" tabindex="-1">Actions</button>
         <button id="tab-hud" type="button" role="tab" data-options-tab="hud" aria-selected="false" aria-controls="options-hud" tabindex="-1">HUD</button>
+        <button id="tab-audio" type="button" role="tab" data-options-tab="audio" aria-selected="false" aria-controls="options-audio" tabindex="-1">Audio</button>
         <button id="tab-hotkeys" type="button" role="tab" data-options-tab="hotkeys" aria-selected="false" aria-controls="options-hotkeys" tabindex="-1">Hotkeys</button>
       </nav>
       <div class="options-panels">
         <section id="options-controls" role="tabpanel" aria-labelledby="tab-controls">
           <h3>Input method</h3>
           <label>Controls<select data-preference="input"><option value="auto">Automatic</option><option value="touch">Touch</option><option value="mouse">Mouse &amp; keyboard</option></select></label>
-          <p>Automatic follows the active input device. Switching devices never changes your action-menu preferences.</p>
+          <p id="resolved-input"></p>
           <p>Touch controls keep contextual taps. Mouse controls keep contextual right-clicks for movement, gathering, combat and repair.</p>
+          <label>Ground tap with an army<select data-preference="groundTap"><option value="move">Move (default)</option><option value="attack-move">Attack-Move</option></select></label>
+          <label>Touch building placement<select data-preference="placement"><option value="camera">Pan map</option><option value="outline">Move outline</option></select></label>
+          <p>Both modes use Confirm / Cancel and allow two-finger panning and zoom. In camera-drag mode, tap to position the preview, then drag the map beneath it. Tap again to reposition the preview.</p>
           <button type="button" id="options-keyboard" class="settings-secondary"><i data-lucide="keyboard"></i>Keyboard shortcuts…</button>
         </section>
         <section id="options-actions" role="tabpanel" aria-labelledby="tab-actions" hidden>
           <h3>Action buttons</h3>
+          <p id="resolved-actions"></p>
+          <label>Button style<select data-preference="appearance"><option value="standard">Standard</option><option value="contrast">High contrast</option></select></label>
           <label>Visible actions<select data-preference="commands"><option value="auto">Automatic layout default</option><option value="contextual">Contextual essentials</option><option value="full">Full actions</option></select></label>
           <label>Arrangement<select data-preference="layout"><option value="adaptive">Adaptive</option><option value="grid">Three-column grid</option></select></label>
           <label>Building choices<select data-preference="buildings"><option value="auto">Automatic layout default</option><option value="strip">Combined bottom strip</option><option value="split">Basic / Advanced grids</option></select></label>
-          <label>Ground tap with an army<select data-preference="groundTap"><option value="move">Move (default)</option><option value="attack-move">Attack-Move</option></select></label>
-          <label>Touch building placement<select data-preference="placement"><option value="camera">Pan map</option><option value="outline">Move outline</option></select></label>
           <label>Locked units/buildings<select data-preference="unavailable"><option value="auto">Automatic layout default</option><option value="hide">Hide</option><option value="show">Show disabled</option></select></label>
           <p>On touch screens, Adaptive with Contextual essentials uses stable worker and combat slots. More holds secondary actions; construction keeps its own layout. Full actions and the three-column grid retain the complete card.</p>
         </section>
         <section id="options-hud" role="tabpanel" aria-labelledby="tab-hud" hidden>
           <h3>Size and visibility</h3>
+          <label>Desktop HUD<select data-preference="hud"><option value="compact">Compact (default)</option><option value="classic">Classic console</option></select></label>
+          <label id="portrait-option" hidden>Unit portraits<select data-preference="portraits"><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars (preview)</option></select></label>
+          <label>Briefing portraits<select data-preference="briefingPortraits"><option value="auto">Automatic (respect reduced motion)</option><option value="archive">Animated from game files</option><option value="static">Static icons</option></select></label>
+          <p id="portrait-status" role="status"></p>
+          <p id="classic-hud-hint"></p><p id="classic-art-status" role="status"></p>
           <label>UI size <output id="ui-scale-value">100%</output></label>
           <input type="range" min="75" max="150" step="1" value="100" data-preference="scale" aria-label="UI size">
           <div class="options-presets"><button type="button" data-scale="75">Small</button><button type="button" data-scale="100">Medium</button><button type="button" data-scale="125">Large</button></div>
@@ -1296,8 +1373,19 @@
           <label>Objectives location<select data-preference="objectives"><option value="expanded">On screen: expanded</option><option value="collapsed">On screen: collapsed</option><option value="menu">Settings menu only</option></select></label>
           <label>Pause button<select data-preference="pause"><option value="auto">Default (on screen)</option><option value="pinned">Pinned on screen</option><option value="menu">In game menu</option></select></label>
           <label>Sound button<select data-preference="sound"><option value="menu">In game menu</option><option value="pinned">Pinned on screen</option></select></label>
+          <label>Fullscreen button<select data-preference="fullscreen"><option value="menu">In game menu</option><option value="pinned">Pinned on screen</option></select></label>
           <p>UI size scales action buttons and gently scales resources. The minimap has its own size and stays independent of world zoom. Sizes adapt to available space. Mission timers and counters remain visible.</p>
           <div id="options-preview" aria-label="Button size preview"><span><i data-lucide="swords"></i>Attack</span><span><i data-lucide="hammer"></i>Build</span></div>
+        </section>
+        <section id="options-audio" role="tabpanel" aria-labelledby="tab-audio" hidden>
+          <h3>Volume</h3>
+          <label for="master-volume">Master volume <output></output></label>
+          <input id="master-volume" type="range" min="0" max="100" data-preference="volume">
+          <label for="effects-volume">Gameplay sounds <output></output></label>
+          <input id="effects-volume" type="range" min="0" max="100" data-preference="effects">
+          <label for="narration-volume">Mission audio <output></output></label>
+          <input id="narration-volume" type="range" min="0" max="100" data-preference="narration">
+          <p>Mission audio includes briefings and scripted sounds. Mute silences all channels without changing the sliders.</p>
         </section>
         <section id="options-hotkeys" role="tabpanel" aria-labelledby="tab-hotkeys" hidden>
           <h3>Keyboard shortcuts</h3>
@@ -1313,7 +1401,7 @@
       </div>
     </div>
     <p id="interface-options-status" role="alert"></p>
-    <footer class="options-footer"><button id="options-reset" type="button">Reset defaults</button><button id="options-cancel" type="button">Cancel</button><button id="options-apply" type="submit">Apply</button></footer>
+    <footer class="options-footer"><button id="options-reset" type="button" title="Reset the current category">Reset tab</button><button id="options-cancel" type="button">Cancel</button><button id="options-apply" type="submit">Apply</button></footer>
   </form>
 </dialog>
 <script src="./vendor/lucide.min.js"></script>

@@ -2,6 +2,7 @@
 param(
     [string]$WasiSdk = $env:WASI_SDK,
     [switch]$CampaignPack,
+    [switch]$Portraits,
     [switch]$SimulationTest
 )
 
@@ -17,8 +18,8 @@ if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-if ($CampaignPack -and $SimulationTest) { throw 'Choose either CampaignPack or SimulationTest.' }
-$outputName = if ($CampaignPack) { 'campaign-pack.wasm' } elseif ($SimulationTest) { 'sim.wasm' } else { 'openbw.wasm' }
+if (($CampaignPack -and $SimulationTest) -or ($Portraits -and ($CampaignPack -or $SimulationTest))) { throw 'Choose one build target.' }
+$outputName = if ($CampaignPack) { 'campaign-pack.wasm' } elseif ($SimulationTest) { 'sim.wasm' } elseif ($Portraits) { 'portraits.wasm' } else { 'openbw.wasm' }
 $outputFile = Join-Path $PSScriptRoot $outputName
 $temporaryFile = "$outputFile.tmp"
 $compilerArguments = @(
@@ -36,6 +37,9 @@ $compilerArguments = @(
 )
 if ($CampaignPack) {
     $compilerArguments += Join-Path $PSScriptRoot 'campaign_pack.cpp'
+} elseif ($Portraits) {
+    $compilerArguments += '-mexec-model=reactor'
+    $compilerArguments += Join-Path $PSScriptRoot 'portraits.cpp'
 } elseif ($SimulationTest) {
     $compilerArguments += Join-Path $PSScriptRoot 'wasm_sim_test.cpp'
 } else {

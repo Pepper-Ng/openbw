@@ -8,6 +8,7 @@
 // web/wasm_backend.cpp, which JS blits to a <canvas>.
 
 #include "sandbox.h"
+#include "wasm_asset_reader.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -15,54 +16,11 @@
 
 using namespace bwgame;
 
-// --- imports provided by the JS host ------------------------------------
-extern "C" {
-__attribute__((import_module("env"), import_name("js_read_data")))
-void js_read_data(int index, void* dst, unsigned offset, unsigned n);
-__attribute__((import_module("env"), import_name("js_file_size")))
-unsigned js_file_size(int index);
-}
-
 // --- logging sinks required by ui/common.h ------------------------------
 namespace bwgame {
 namespace ui {
 void log_str(a_string str) { fwrite(str.data(), str.size(), 1, stdout); fflush(stdout); }
 void fatal_error_str(a_string str) { fprintf(stderr, "openbw fatal: %s\n", str.c_str()); abort(); }
-}
-}
-
-// --- file reader bridged to JS ------------------------------------------
-// Archive index mapping (JS must provide matching bytes):
-//   0 StarDat.mpq   1 BrooDat.mpq   2 Patch_rt.mpq   3 the map (.scx/.scm)
-namespace bwgame {
-namespace data_loading {
-
-template<bool default_little_endian = true>
-struct js_file_reader {
-	size_t index = 3;
-	size_t file_pointer = 0;
-	js_file_reader() = default;
-	explicit js_file_reader(a_string filename) { open(std::move(filename)); }
-	void open(a_string filename) {
-		a_string low;
-		for (char c : filename) low += (char)std::tolower((unsigned char)c);
-		if (low == "stardat.mpq") index = 0;
-		else if (low == "broodat.mpq") index = 1;
-		else if (low == "patch_rt.mpq") index = 2;
-		else if (low == "openbw.map" || low == "openbw.mission") index = 3;
-		else error("unknown browser asset: %s", filename);
-		file_pointer = 0;
-	}
-	void get_bytes(uint8_t* dst, size_t n) {
-		if (file_pointer > size() || n > size() - file_pointer) error("browser asset read out of bounds");
-		js_read_data((int)index, dst, (unsigned)file_pointer, (unsigned)n);
-		file_pointer += n;
-	}
-	void seek(size_t offset) { file_pointer = offset; }
-	size_t tell() const { return file_pointer; }
-	size_t size() { return js_file_size((int)index); }
-};
-
 }
 }
 
@@ -207,6 +165,13 @@ OPENBW_EXPORT(openbw_resize) void openbw_resize(int width, int height) {
 // ui.update() clamps screen_pos to the map each frame.
 OPENBW_EXPORT(openbw_pan) void openbw_pan(int dx, int dy) {
 	if (g_ui) g_ui->screen_pos += xy(dx, dy);
+}
+OPENBW_EXPORT(openbw_camera) int openbw_camera(int axis) {
+	if (axis < 0 || axis > 1) error("invalid camera axis");
+	return g_ui ? (axis ? g_ui->screen_pos.y : g_ui->screen_pos.x) : 0;
+}
+OPENBW_EXPORT(openbw_player_race) int openbw_player_race() {
+	return g_ui ? (int)g_ui->st.players[g_ui->my_player].race : 1;
 }
 
 // One simulation frame. JS drives this from a fixed-interval timer, so it keeps
@@ -434,6 +399,10 @@ OPENBW_EXPORT(openbw_debug_dump) const char* openbw_debug_dump() {
 	static a_string result;
 	if (!g_ui) return "";
 	result = g_ui->debug_dump();
+	result += format("drag_selecting=%d\n", g_ui->is_drag_selecting ? 1 : 0);
+	if (g_ui->pending_build) result += format("\nplacement=%d,%d,%d,%d\n", (int)g_ui->pending_build->id,
+		g_ui->touch_placement_ready ? g_ui->touch_placement_position.x : -1,
+		g_ui->touch_placement_ready ? g_ui->touch_placement_position.y : -1, g_ui->touch_placement_ready ? 1 : 0);
 	result += format("camera=%d,%d\n", g_ui->screen_pos.x, g_ui->screen_pos.y);
 	return result.c_str();
 }
@@ -444,6 +413,10 @@ OPENBW_EXPORT(openbw_vision_anomaly) int openbw_vision_anomaly() { return g_ui ?
 // Selection wireframes: one line per selected unit; per-unit RGBA in a wire_box() square
 // (64 for a single selection's big console wireframe, 32 for group tiles).
 OPENBW_EXPORT(openbw_wires) const char* openbw_wires() { return g_ui ? g_ui->wires() : ""; }
+OPENBW_EXPORT(openbw_selected_unit_type) int openbw_selected_unit_type() {
+	auto* unit = g_ui ? g_ui->primary_selected() : nullptr;
+	return unit ? (int)unit->unit_type->id : -1;
+}
 OPENBW_EXPORT(openbw_wire_rgba) const uint8_t* openbw_wire_rgba(int i) { return g_ui ? g_ui->render_wireframe((size_t)i) : nullptr; }
 OPENBW_EXPORT(openbw_wire_box) int openbw_wire_box() { return g_ui ? g_ui->wire_box() : 32; }
 
@@ -465,6 +438,64 @@ OPENBW_EXPORT(openbw_minimap_bounds) int openbw_minimap_bounds(int field) {
 	return field == 0 ? area.from.x : field == 1 ? area.from.y :
 	       field == 2 ? area.to.x - area.from.x : area.to.y - area.from.y;
 }
+OPENBW_EXPORT(openbw_set_external_minimap) void openbw_set_external_minimap(int enabled) {
+	if (g_ui) { g_ui->external_minimap = enabled != 0; g_ui->is_moving_minimap = false; }
+}
+OPENBW_EXPORT(openbw_external_minimap) const uint8_t* openbw_external_minimap() {
+	return g_ui ? g_ui->render_external_minimap() : nullptr;
+}
+OPENBW_EXPORT(openbw_external_minimap_width) int openbw_external_minimap_width() { return g_ui ? g_ui->external_minimap_width : 0; }
+OPENBW_EXPORT(openbw_external_minimap_height) int openbw_external_minimap_height() { return g_ui ? g_ui->external_minimap_height : 0; }
+OPENBW_EXPORT(openbw_external_minimap_pointer) void openbw_external_minimap_pointer(double x, double y, int button) {
+	if ((button != 1 && button != 3) || !std::isfinite(x) || !std::isfinite(y)) error("invalid minimap input");
+	if (g_ui) g_ui->external_minimap_pointer(x, y, button);
+}
+OPENBW_EXPORT(openbw_set_hud_cursor) void openbw_set_hud_cursor(int enabled) { if (g_ui) g_ui->hud_cursor = enabled != 0; }
+OPENBW_EXPORT(openbw_set_edge_scroll_direction) void openbw_set_edge_scroll_direction(int direction) {
+	if (direction < -1 || direction > 8) error("invalid edge-scroll direction");
+	if (g_ui) g_ui->requested_edge_dir = direction;
+}
+
+namespace {
+struct classic_frame_data {
+	bool loaded = false;
+	int width = 0, height = 0;
+	a_vector<uint8_t> rgba;
+};
+std::array<classic_frame_data, 3> classic_frames;
+int classic_frame_race = 1;
+}
+OPENBW_EXPORT(openbw_classic_frame) const uint8_t* openbw_classic_frame(int race) {
+	if (race < 0 || race > 2 || !g_loader) error("invalid classic console race");
+	classic_frame_race = race;
+	auto& frame = classic_frames[race];
+	if (!frame.loaded) {
+		frame.loaded = true;
+		const char* names[] = {"game\\zconsole.pcx", "game\\tconsole.pcx", "game\\pconsole.pcx"};
+		bool found = false;
+		for (auto& archive : g_loader->mpqs) if (archive.mpq.file_exists(names[race])) { found = true; break; }
+		if (!found) return nullptr;
+		a_vector<uint8_t> bytes;
+		(*g_loader)(bytes, names[race]);
+		auto pcx = load_pcx_data(bytes);
+		if (pcx.width != 640 || pcx.height != 480 ||
+		    bytes.size() < 769 || bytes[bytes.size() - 769] != 12) error("unsupported classic console image");
+		frame.width = (int)pcx.width;
+		frame.height = (int)pcx.height;
+		frame.rgba.resize(pcx.width * pcx.height * 4);
+		const auto* palette = bytes.data() + bytes.size() - 768;
+		for (size_t pixel = 0; pixel != pcx.data.size(); ++pixel) {
+			int index = pcx.data[pixel];
+			frame.rgba[pixel * 4] = palette[index * 3];
+			frame.rgba[pixel * 4 + 1] = palette[index * 3 + 1];
+			frame.rgba[pixel * 4 + 2] = palette[index * 3 + 2];
+			frame.rgba[pixel * 4 + 3] = 255;
+		}
+	}
+	return frame.rgba.empty() ? nullptr : frame.rgba.data();
+}
+OPENBW_EXPORT(openbw_classic_frame_width) int openbw_classic_frame_width() { return classic_frames[classic_frame_race].width; }
+OPENBW_EXPORT(openbw_classic_frame_height) int openbw_classic_frame_height() { return classic_frames[classic_frame_race].height; }
 
 // Debug JS API for console/automation testing: list units, select by id (see sandbox.h).
 OPENBW_EXPORT(openbw_debug_units) const char* openbw_debug_units() { return g_ui ? g_ui->debug_units() : ""; }

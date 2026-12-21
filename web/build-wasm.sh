@@ -17,6 +17,9 @@ if [[ "${CAMPAIGN_PACK:-0}" == "1" ]]; then
 	OUT="${ROOT}/web/campaign-pack.wasm"
 	FLAGS="-std=c++14 -O2 -fno-exceptions"
 	SOURCES=("${ROOT}/web/campaign_pack.cpp")
+elif [[ "${PORTRAITS:-0}" == "1" ]]; then
+	OUT="${ROOT}/web/portraits.wasm"
+	SOURCES=("${ROOT}/web/portraits.cpp")
 fi
 
 echo "==> compiling wasm..."

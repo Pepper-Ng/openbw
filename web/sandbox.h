@@ -1318,11 +1318,61 @@ struct play_ui : ui_functions {
 		}
 	}
 
-	// The unit-specific part of the card (not the build submenu); returns the title.
 	bool can_command_tower(unit_t* unit) {
 		return unit && u_completed(unit) && unit_can_receive_order(unit, get_order_type(Orders::TowerGuard), my_player);
 	}
 
+	a_vector<uint8_t> external_minimap_index, external_minimap_rgba;
+	int external_minimap_width = 0, external_minimap_height = 0;
+	const uint8_t* render_external_minimap() {
+		external_minimap_width = external_minimap_height = 0;
+		if (!external_minimap) return nullptr;
+		rendering_external_minimap = true;
+		auto area = get_minimap_area();
+		if (area.to.x <= area.from.x || area.to.y <= area.from.y) {
+			rendering_external_minimap = false;
+			return nullptr;
+		}
+		external_minimap_index.assign(screen_width * screen_height, 0);
+		draw_minimap(external_minimap_index.data(), screen_width);
+		rendering_external_minimap = false;
+		external_minimap_width = area.to.x - area.from.x;
+		external_minimap_height = area.to.y - area.from.y;
+		external_minimap_rgba.resize((size_t)external_minimap_width * external_minimap_height * 4);
+		for (int y = 0; y != external_minimap_height; ++y) {
+			for (int x = 0; x != external_minimap_width; ++x) {
+				int index = external_minimap_index[(area.from.y + y) * screen_width + area.from.x + x];
+				auto* out = external_minimap_rgba.data() + ((size_t)y * external_minimap_width + x) * 4;
+				out[0] = tileset_img.wpe[index * 4];
+				out[1] = tileset_img.wpe[index * 4 + 1];
+				out[2] = tileset_img.wpe[index * 4 + 2];
+				out[3] = 255;
+			}
+		}
+		return external_minimap_rgba.data();
+	}
+
+	void external_minimap_pointer(double x, double y, int button) {
+		if (!external_minimap) return;
+		xy pos((int)(std::min(.999999, std::max(0.0, x)) * game_st.map_tile_width) * 32 + 16,
+		       (int)(std::min(.999999, std::max(0.0, y)) * game_st.map_tile_height) * 32 + 16);
+		if (button == 1) {
+			if (targeting && !paused && !spectator) { issue_target(pos); targeting = false; }
+			else center_on(pos);
+		} else if (button == 3 && !paused && !spectator) {
+			if (pending_build || targeting || menu) {
+				clear_pending(); targeting = false; menu = 0; refresh_card();
+			} else if (!current_selection.empty()) {
+				show_marker(pos);
+				sync_selection();
+				cmd_default_order(pos, nullptr, key_shift());
+				if (unit_t* unit = acknowledgement_unit())
+					play_unit_ack(unit, unit->unit_type->first_yes_sound, unit->unit_type->last_yes_sound);
+			}
+		}
+	}
+
+	// The unit-specific part of the card (not the build submenu); returns the title.
 	const char* card_for_unit(unit_t* u, UnitTypes id) {
 		using U = UnitTypes;
 		// A Terran SCV mid-construction shows only Cancel (Esc), like the original — all the
@@ -1674,6 +1724,7 @@ struct play_ui : ui_functions {
 			card_text += '\t'; card_text += desc;
 			card_text += '\t'; card_text += (active_act >= 0 && (int)c.act == active_act) ? '1' : '0';
 			card_text += '\t'; card_text += command_id(c);
+			card_text += '\t'; if (!c.enabled) card_text += disabled_reason(c);
 		}
 	}
 
@@ -1798,6 +1849,26 @@ struct play_ui : ui_functions {
 		// where the camera happens to point. Playing at xy() makes sound_audible pass and the
 		// shared player picks full volume.
 		if (s >= 0) play_sound(s, xy(), nullptr, false);
+	}
+	void raise_error(const a_string& message) {
+		error_text = message;
+		++error_seq;
+	}
+	a_string disabled_reason(const cmd_t& command) {
+		if (command.act == C_SPELL) return "Not enough energy";
+		if (command.act == C_STOP) return "Already stopped";
+		if (command.act == C_STIM) return format("Requires %s research", tech_name(get_tech_type(TechTypes::Stim_Packs)));
+		if (command.act == C_SIEGE) return format("Requires %s research", tech_name(get_tech_type(TechTypes::Tank_Siege_Mode)));
+		if (command.act == C_UNLOADALL) return "No passengers to unload";
+		if (command.act == C_LIFT) return "Building is busy";
+		if (command.act == C_CONFIRM) return touch_placement_ready ? "Cannot place here" : "Choose a building location first";
+		if (command.req != UnitTypes::None) return format("Requires %s", unit_name(command.req));
+		unit_t* unit = primary_selected();
+		if (unit && ut_building(unit) && !u_completed(unit)) return "Construction is not complete";
+		if (unit && ut_building(unit) && !u_grounded_building(unit)) return "Land this building first";
+		if (unit && (unit_is_constructing(unit) || unit_is_researching(unit) || unit_is_upgrading(unit)))
+			return "Building is busy";
+		return "Command unavailable for the current unit state";
 	}
 	// "seq\tmessage": the host shows a toast whenever seq changes.
 	const char* error_status() {
@@ -2101,8 +2172,8 @@ struct play_ui : ui_functions {
 		for (auto& c : card) {
 			if (id.empty() ? c.key != key : command_id(c) != id) continue;
 			if (!c.enabled) {
-				// Grayed spells are only ever blocked on energy — say so, don't fail silent.
 				if (c.act == C_SPELL) raise_error(E_ENERGY);
+				else raise_error(disabled_reason(c));
 				return true;
 			}
 			// Only the commands that actually spend are gated here. Build is excluded
@@ -2960,11 +3031,12 @@ struct play_ui : ui_functions {
 	a_vector<uint8_t> cursor_idx_buf, cursor_rgba_buf;
 	// Rasterize the current cursor frame into an RGBA box (hotspot = box centre).
 	// Returns null when the cursor is parked or assets are missing.
+	bool hud_cursor = false;
 	const uint8_t* cursor_rgba() {
-		if (mouse_x < 0 || mouse_y < 0) return nullptr;
+		if (!edge_dir && !hud_cursor && (mouse_x < 0 || mouse_y < 0)) return nullptr;
 		load_cursors();
 		if (!cur.ok) return nullptr;
-		grp_t* g = pick_cursor();
+		grp_t* g = hud_cursor && !edge_dir ? &cur.arrow : pick_cursor();
 		if (g->frames.empty()) return nullptr;
 		auto& frame = g->frames[(size_t)(ui_now / 100) % g->frames.size()];
 		size_t B = cursor_box();
@@ -3081,6 +3153,7 @@ struct play_ui : ui_functions {
 	// affordable — without needing a re-select. The JS host only touches the DOM when
 	// the card text actually changes, so refreshing every frame is cheap.
 	int edge_dir = 0;   // current edge-scroll direction (0 none, 1=N clockwise to 8=NW)
+	int requested_edge_dir = -1;   // -1 uses the framebuffer edges; 0-8 comes from the host window
 
 	// Scroll the camera when the cursor rests against a screen edge (classic RTS
 	// edge panning). ui.update() clamps screen_pos to the map afterwards. The host
@@ -3089,10 +3162,17 @@ struct play_ui : ui_functions {
 		edge_dir = 0;
 		if (touch_controls && pending_build) return;
 		const int margin = 6, speed = 16;
-		if (mouse_x < 0 || mouse_y < 0) return;
 		int dx = 0, dy = 0;
-		if (mouse_x < margin) dx = -speed; else if (mouse_x >= (int)screen_width - margin) dx = speed;
-		if (mouse_y < margin) dy = -speed; else if (mouse_y >= (int)screen_height - margin) dy = speed;
+		if (requested_edge_dir >= 0) {
+			static const int step[9][2] = {{0, 0}, {0, -1}, {1, -1}, {1, 0}, {1, 1},
+			                             {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
+			dx = step[requested_edge_dir][0] * speed;
+			dy = step[requested_edge_dir][1] * speed;
+		} else {
+			if (hud_cursor || mouse_x < 0 || mouse_y < 0) return;
+			if (mouse_x < margin) dx = -speed; else if (mouse_x >= (int)screen_width - margin) dx = speed;
+			if (mouse_y < margin) dy = -speed; else if (mouse_y >= (int)screen_height - margin) dy = speed;
+		}
 		if (!dx && !dy) return;
 		screen_pos += xy(dx, dy);
 		static const int dir[3][3] = {{8, 1, 2}, {7, 0, 3}, {6, 5, 4}};   // [dy sign][dx sign]

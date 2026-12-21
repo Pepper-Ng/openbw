@@ -14,8 +14,11 @@ ENV WASI_SDK=/opt/wasi-sdk
 
 RUN bash web/build-wasm.sh \
 	&& CAMPAIGN_PACK=1 bash web/build-wasm.sh \
+	&& PORTRAITS=1 bash web/build-wasm.sh \
 	&& mkdir -p /site/vendor \
-	&& cp web/index.html web/manifest.webmanifest web/openbw.js web/ui-options.js web/gameplay-ui.js web/hotkeys.js web/hotkey-catalog.js web/net.js web/campaign-saves.js web/campaign-variants.js web/openbw.wasm /site/ \
+	&& cp web/ui-runtime.js web/interface.css web/loading.js /site/ \
+	&& cp web/portraits.wasm web/portraits.js /site/ \
+	&& cp web/index.html web/manifest.webmanifest web/openbw.js web/ui-options.js web/gameplay-ui.js web/classic-hud.js web/hotkeys.js web/hotkey-catalog.js web/net.js web/campaign-saves.js web/campaign-variants.js web/openbw.wasm /site/ \
 	&& mkdir -p /site/debug && cp web/debug/index.html /site/debug/ \
 	&& cp web/vendor/lucide.min.js web/vendor/lucide-LICENSE /site/vendor/ \
 	&& if compgen -G "web/maps/*.scx" > /dev/null; then mkdir -p /site/maps && cp web/maps/*.scx /site/maps/; fi \

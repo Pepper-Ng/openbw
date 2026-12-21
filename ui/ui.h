@@ -1553,6 +1553,7 @@ struct ui_functions: ui_util_functions {
 	}
 
 	rect get_minimap_area() {
+		if (external_minimap && !rendering_external_minimap) return {};
 		size_t minimap_width = std::max(game_st.map_tile_width, game_st.map_tile_height);
 		size_t minimap_height = std::max(game_st.map_tile_width, game_st.map_tile_height);
 		if (game_st.map_width < game_st.map_height) {
@@ -1584,6 +1585,8 @@ struct ui_functions: ui_util_functions {
 	// click mappings (move_minimap etc.) are ratio-based and adapt automatically.
 	double minimap_scale = 1;
 	int minimap_target_size = 0;
+	bool external_minimap = false;
+	bool rendering_external_minimap = false;
 
 	virtual void draw_minimap(uint8_t* data, size_t data_pitch) {
 		auto area = get_minimap_area();

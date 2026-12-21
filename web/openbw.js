@@ -17,7 +17,11 @@ const campaignSaves = () => campaignSaveModule ||= import('./campaign-saves.js?v
 // so test for the placeholder's underscores instead of matching it literally.
 const DEV = BUILD.startsWith('__') || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 const { createInterfaceOptions, createGameMenu, shortcuts } = await import('./ui-options.js?v=' + (DEV ? Date.now() : BUILD));
+const { renderIcons, setIcon, createMouseCapture, createHudTips } = await import('./ui-runtime.js?v=' + (DEV ? Date.now() : BUILD));
+const { createLoadingPanel } = await import('./loading.js?v=' + (DEV ? Date.now() : BUILD));
+const { createPortraitPlayer } = await import('./portraits.js?v=' + (DEV ? Date.now() : BUILD));
 const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates } = await import('./gameplay-ui.js?v=' + (DEV ? Date.now() : BUILD));
+const { classicCommandPage, classicEdgeScrollDirection, createClassicHud } = await import('./classic-hud.js?v=' + (DEV ? Date.now() : BUILD));
 const { campaignVariants, resolveCampaignMission } = await import('./campaign-variants.js?v=' + (DEV ? Date.now() : BUILD));
 
 // Dev builds swap the favicon to the classic SC icon (prod keeps BW.ICO from the
@@ -51,10 +55,8 @@ const MPQS = [
 // it renders cleanly, whereas OpenBW leaves black gaps on some maps.
 const BWDB = 'https://raw.githubusercontent.com/Lucifirius/bwmapdb/master/F0%20-%20Melee/';
 const MAPS = [
-  // Lost Temple first: THE classic SC melee map and the default — streamed from
-  // bwmapdb like the other Blizzard/pro maps (never bundled in this repo).
-  { name: 'Lost Temple',      file: BWDB + '(4)Lost%20Temple.scm',                  starts: 4, w: 128, h: 128, tileset: 'Jungle'   },
   { name: 'Weave',            file: './maps/Weave_v1.scx',                          starts: 4, w: 64,  h: 64,  tileset: 'Desert'   },
+  { name: 'Lost Temple',      file: BWDB + '(4)Lost%20Temple.scm',                  starts: 4, w: 128, h: 128, tileset: 'Jungle'   },
   { name: 'Python',           file: BWDB + '~Pro/(4)Python1.3.scx',                 starts: 4, w: 128, h: 128, tileset: 'Jungle'   },
   { name: 'Luna',             file: BWDB + '~Pro/(4)Luna%20The%20Final%20PGT.scx',  starts: 4, w: 128, h: 128, tileset: 'Twilight' },
   { name: 'Nostalgia',        file: BWDB + '~Pro/(4)Nostalgia.scm',                 starts: 4, w: 128, h: 128, tileset: 'Badlands' },
@@ -113,7 +115,8 @@ const shortcutHint = id => {
   const chord = Object.hasOwn(bindings, id) ? bindings[id] : shortcuts.GLOBAL_SHORTCUTS.find(entry => entry.id === id)?.key;
   return chord ? shortcuts.formatChord(chord) : '';
 };
-const setBar = (f) => { $('bar').firstElementChild.style.width = (f * 100).toFixed(1) + '%'; };
+const loading = createLoadingPanel($);
+const { setBar } = loading;
 const setMsg = (m) => { $('msg').textContent = m; };
 
 // ---------------------------------------------------------------------------
@@ -178,7 +181,7 @@ async function loadMissionPack(manifest, db, signal) {
   let bytes = db ? await idbGet(db, key).catch(() => null) : null;
   if (!await valid(bytes)) {
     setMsg(`Downloading ${manifest.title} (${(manifest.pack.bytes / 1048576).toFixed(2)} MB)...`);
-    bytes = await fetchWithProgress(manifest.pack.url, manifest.pack.bytes, fraction => setBar(0.75 + fraction * 0.25), signal);
+    bytes = await fetchWithProgress(manifest.pack.url, manifest.pack.bytes, setBar, signal);
     if (!await valid(bytes)) throw new Error('Mission pack failed its size or SHA-256 check.');
     if (db) await idbPut(db, key, bytes).catch(error => console.warn('[campaign] pack cache unavailable', error));
   }
@@ -192,17 +195,16 @@ async function loadAssets(mapFile = MAP_LOCAL, mission = null, signal, onProgres
   // Fetch the three MPQs concurrently. archive.org throttles per-connection, so
   // three parallel downloads pull far more aggregate bandwidth than the old
   // serial loop, and IndexedDB writes are independent so there's no contention.
-  // The bar is the sum of bytes across all three, leaving the final slice for the map.
+  // Show measured progress per stage; engine initialization has no byte count.
   const totalBytes = MPQS.reduce((s, m) => s + m.size, 0);
   const got = new Array(MPQS.length).fill(0);
-  const MPQ_SPAN = MPQS.length / (MPQS.length + 1);
   const renderBar = () => {
     const fraction = Math.min(1, got.reduce((a, b) => a + b, 0) / totalBytes);
     if (onProgress) onProgress('Game files', fraction);
-    else setBar(fraction * MPQ_SPAN);
+    else setBar(fraction);
   };
   if (onProgress) onProgress('Game files', 0);
-  else setMsg(`Downloading game data (${(totalBytes / 1e6) | 0} MB)…`);
+  else loading.stage(0, `Loading game files (${(totalBytes / 1e6) | 0} MB)…`, 0);
 
   await Promise.all(MPQS.map(async ({ key, local, url, size }, i) => {
     let buf = db ? await idbGet(db, key).catch(() => null) : null;
@@ -221,7 +223,7 @@ async function loadAssets(mapFile = MAP_LOCAL, mission = null, signal, onProgres
   })).catch(error => { db?.close(); throw error; });
 
   if (onProgress) onProgress('Map', 0);
-  else setMsg('Loading map…');
+  else loading.stage(1, mission ? `Loading ${mission.title}…` : 'Loading map…');
   if (mission) {
     out.push(await loadMissionPack(mission, db, signal));
     if (db) db.close();
@@ -230,7 +232,11 @@ async function loadAssets(mapFile = MAP_LOCAL, mission = null, signal, onProgres
   }
   // fetchMap memoises, so a map the lobby already hashed isn't downloaded twice.
   let mapBytes = null;
-  try { mapBytes = await fetchMap(mapFile, fraction => onProgress?.('Map', fraction), signal); } catch (error) { if (signal?.aborted) { db?.close(); throw error; } }
+  try { mapBytes = await fetchMap(mapFile, onProgress ? fraction => onProgress('Map', fraction) : setBar, signal); }
+  catch (error) {
+    if (signal?.aborted || !MAP_REMOTE) { db?.close(); throw error; }
+    console.warn('Map unavailable; trying configured fallback', error);
+  }
   if (!mapBytes && MAP_REMOTE) mapBytes = new Uint8Array(await (await fetch(MAP_REMOTE)).arrayBuffer());
   if (!mapBytes) { db?.close(); throw new Error('No map available — set MAP_REMOTE to a hosted .scx URL.'); }
   out.push(mapBytes);
@@ -315,7 +321,7 @@ let zoom = 1;
 const coarsePointer = () => window.matchMedia('(pointer: coarse)').matches;
 const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 const viewportSize = () => {
-  if (!coarsePointer()) return [window.innerWidth, window.innerHeight];
+  if (!coarsePointer() && !interfaceOptions.resolved.classic) return [window.innerWidth, window.innerHeight];
   const rectangle = $('screen').getBoundingClientRect();
   return [rectangle.width, rectangle.height];
 };
@@ -332,6 +338,7 @@ const winSize = () => {
 };
 
 function wireInput(canvas, x) {
+  if (!x.openbw_set_edge_scroll_direction) throw new Error('Rebuild the browser engine for window-edge scrolling.');
   const touchMedia = window.matchMedia('(pointer: coarse)');
   const mouseMedia = window.matchMedia('(any-pointer: fine) and (any-hover: hover)');
   let touchControls;
@@ -368,13 +375,13 @@ function wireInput(canvas, x) {
   // virtual position (the OS cursor is hidden under lock anyway). Esc releases the lock
   // (browser-reserved); clicking re-engages it. The Alt-Esc setting still cancels.
   let vx = 0, vy = 0;   // virtual cursor, canvas coords; seeded from the real mouse
-  const locked = () => document.pointerLockElement === canvas;
-  wireInput.lockWanted = false;   // set by the settings wiring in boot()
+  const capture = createMouseCapture(canvas, $('opt-mouselock'), fullscreenElement,
+    () => coarsePointer() || interfaceOptions.open || wireInput.menu?.isOpen ||
+      document.activeElement === $('chatinput') || !$('mission-briefing').hidden || document.hidden);
+  wireInput.capture = capture;
+  const { locked } = capture;
+  const tips = wireInput.tips = createHudTips(document.body);
   wireInput.cursorPos = () => [vx | 0, vy | 0];   // for the native cursor overlay
-  canvas.addEventListener('click', () => {
-    if (!coarsePointer() && (wireInput.lockWanted || fullscreenElement()) && !locked() && canvas.requestPointerLock)
-      Promise.resolve(canvas.requestPointerLock()).catch(() => {});
-  });
 
   // Reflect a mouse event's modifier flags into the engine's key-state, which is
   // authoritative at click time. On macOS this lets Cmd (meta) stand in for Ctrl
@@ -398,41 +405,128 @@ function wireInput(canvas, x) {
   const domUnderCursor = () => {
     if (!locked()) return null;
     const r = canvas.getBoundingClientRect();
-    const el = document.elementFromPoint(r.left + vx * r.width / canvas.width,
-                                         r.top + vy * r.height / canvas.height);
-    return el && el !== canvas ? el : null;
+    let el = document.elementFromPoint(r.left + vx * r.width / canvas.width,
+                                       r.top + vy * r.height / canvas.height);
+    if (!el || el === canvas) return null;
+    el = el.closest('button, a, input, select, label, summary') || el;
+    while (el && !(el instanceof HTMLElement)) el = el.parentElement;
+    return el;
   };
-  let domDownEl = null;
+  const virtualClient = () => {
+    const r = canvas.getBoundingClientRect();
+    return [r.left + vx * r.width / canvas.width, r.top + vy * r.height / canvas.height];
+  };
+  const hudPresses = new Map();
+  const cancelHudPresses = () => {
+    if (hudPresses.get(0)?.id === 'classic-minimap') wireInput.classicMinimapPointer?.('up');
+    hudPresses.clear();
+  };
+  let virtualHover = null;
+  const setVirtualHover = element => {
+    if (element === virtualHover) return;
+    virtualHover?.classList.remove('virtual-hover');
+    virtualHover = element;
+    virtualHover?.classList.add('virtual-hover');
+    tips.show(element);
+  };
+  const gameMouseButtons = new Set();
+  let edgePointer = null, lastEdgeDirection = null;
+  wireInput.edgeScrollBlocked = () => true;
+  const setEdgeDirection = direction => {
+    if (direction === lastEdgeDirection) return;
+    x.openbw_set_edge_scroll_direction(direction);
+    lastEdgeDirection = direction;
+    document.body.classList.toggle('classic-edge-scroll', direction > 0);
+  };
+  const clearEdgeScrolling = () => {
+    edgePointer = null;
+    setEdgeDirection(interfaceOptions.resolved.classic ? 0 : -1);
+  };
+  wireInput.updateEdgeScrolling = () => {
+    if (!interfaceOptions.resolved.classic) { setEdgeDirection(-1); return; }
+    if (!edgePointer || wireInput.edgeScrollBlocked()) { setEdgeDirection(0); return; }
+    const pointer = locked() ? virtualClient() : edgePointer;
+    if (!locked()) {
+      const position = xy({ clientX: pointer[0], clientY: pointer[1] });
+      vx = position[0]; vy = position[1];
+    }
+    setEdgeDirection(classicEdgeScrollDirection(...pointer, innerWidth, innerHeight));
+  };
+  window.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse') { clearEdgeScrolling(); return; }
+    edgePointer = [event.clientX, event.clientY];
+    wireInput.updateEdgeScrolling();
+    if (interfaceOptions.resolved.classic && !locked() && event.target !== canvas) {
+      const [px, py] = xy(event);
+      if (gameMouseButtons.has(0))
+        x.openbw_mouse_move(Math.max(0, Math.min(canvas.width - 1, px)), Math.max(0, Math.min(canvas.height - 1, py)));
+      else x.openbw_mouse_move(-1, -1);
+    }
+  }, { passive: true });
+  document.documentElement.addEventListener('mouseleave', clearEdgeScrolling);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearEdgeScrolling(); });
+  wireInput.refreshVirtualHover = () => setVirtualHover(locked() ? domUnderCursor() : null);
   canvas.addEventListener('mousemove', (e) => {
     if (locked()) {
       const r = canvas.getBoundingClientRect();
-      vx = Math.max(0, Math.min(canvas.width - 1, vx + e.movementX * canvas.width / r.width));
-      vy = Math.max(0, Math.min(canvas.height - 1, vy + e.movementY * canvas.height / r.height));
-      x.openbw_mouse_move(vx | 0, vy | 0);
+      const classic = interfaceOptions.resolved.classic;
+      const width = classic ? (innerWidth - r.left) * canvas.width / r.width : canvas.width;
+      const height = classic ? (innerHeight - r.top) * canvas.height / r.height : canvas.height;
+      vx = Math.max(0, Math.min(width - 1, vx + e.movementX * canvas.width / r.width));
+      vy = Math.max(0, Math.min(height - 1, vy + e.movementY * canvas.height / r.height));
+      const element = domUnderCursor();
+      const overHud = !!element;
+      setVirtualHover(element);
+      x.openbw_set_hud_cursor?.(overHud ? 1 : 0);
+      edgePointer = virtualClient();
+      wireInput.updateEdgeScrolling();
+      if (overHud && gameMouseButtons.has(0))
+        x.openbw_mouse_move(Math.max(0, Math.min(canvas.width - 1, vx | 0)), Math.max(0, Math.min(canvas.height - 1, vy | 0)));
+      else x.openbw_mouse_move(overHud ? -1 : vx | 0, overHud ? -1 : vy | 0);
+      if (hudPresses.get(0)?.id === 'classic-minimap') wireInput.classicMinimapPointer?.('move', ...virtualClient(), 0, e.shiftKey, e.ctrlKey || e.metaKey);
       return;
     }
+    setVirtualHover(null);
     const [px, py] = pos(e); x.openbw_mouse_move(px, py);
   });
   // Park the cursor off-screen when it leaves the canvas so edge-scrolling stops.
-  canvas.addEventListener('mouseleave', () => { if (!locked()) x.openbw_mouse_move(-1, -1); });
+  canvas.addEventListener('mouseleave', () => {
+    if (!locked() && !(interfaceOptions.resolved.classic && gameMouseButtons.has(0))) x.openbw_mouse_move(-1, -1);
+  });
   canvas.addEventListener('mousedown', (e) => {
-    if (interfaceOptions.open) return;
-    domDownEl = domUnderCursor();
-    if (domDownEl) return;   // press belongs to the DOM UI, not the game
+    if (interfaceOptions.open || wireInput.menu?.isOpen) return;
+    const domDownEl = domUnderCursor();
+    if (domDownEl) {
+      hudPresses.set(e.button, domDownEl);
+      if (domDownEl.id === 'classic-minimap') wireInput.classicMinimapPointer?.('down', ...virtualClient(), e.button, e.shiftKey, e.ctrlKey || e.metaKey);
+      return;
+    }
+    gameMouseButtons.add(e.button);
     syncMods(e); const [px, py] = pos(e); x.openbw_mouse_button(1, sdlButton(e.button), px, py, e.detail || 1);
   });
   window.addEventListener('mouseup', (e) => {
-    if (interfaceOptions.open || e.target.closest?.('#interface-options')) return;
-    if (e.target.closest?.('#touch-shortcuts')) return;
-    if (coarsePointer() && e.target.closest?.('#card')) return;
+    const domDownEl = hudPresses.get(e.button);
     if (domDownEl) {
+      hudPresses.delete(e.button);
       // Complete the DOM click if the release is still over the pressed element.
       const el = domUnderCursor();
-      if (el && (el === domDownEl || domDownEl.contains(el))) domDownEl.click();
-      domDownEl = null;
+      if (domDownEl.id === 'classic-minimap' && e.button === 0) wireInput.classicMinimapPointer?.('up');
+      else if (e.button === 0 && el && (el === domDownEl || domDownEl.contains(el))) {
+        const [clientX, clientY] = virtualClient();
+        domDownEl.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY,
+          shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey }));
+      }
       return;
     }
-    syncMods(e); const [px, py] = pos(e); x.openbw_mouse_button(0, sdlButton(e.button), px, py, e.detail || 1);
+    if (!gameMouseButtons.delete(e.button)) return;
+    syncMods(e);
+    let [px, py] = pos(e);
+    if (interfaceOptions.resolved.classic) {
+      px = Math.max(0, Math.min(canvas.width - 1, px));
+      py = Math.max(0, Math.min(canvas.height - 1, py));
+    }
+    x.openbw_mouse_button(0, sdlButton(e.button), px, py, e.detail || 1);
+    if (interfaceOptions.resolved.classic && !locked() && e.target !== canvas) x.openbw_mouse_move(-1, -1);
     // A game click while locked is an "outside" click for any open popup: hand the
     // close-on-outside-click handlers their canvas-targeted signal.
     if (e.button === 0 && locked()) canvas.click();
@@ -442,17 +536,25 @@ function wireInput(canvas, x) {
   // opened settings/help — instantly undoing it. Swallow trusted clicks while
   // locked; routed clicks are synthesized via el.click() (untrusted) and pass.
   window.addEventListener('click', (e) => {
-    if (locked() && e.isTrusted) { e.stopPropagation(); e.preventDefault(); }
+    if (e.target === canvas && e.isTrusted && locked()) { e.stopPropagation(); e.preventDefault(); }
   }, true);
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('pointerlockchange', () => {
+    if (!locked()) {
+      cancelHudPresses();
+      x.openbw_set_hud_cursor?.(0);
+      setVirtualHover(null);
+      clearEdgeScrolling();
+    }
+  });
   // Forward keys to the engine without shadowing the browser's own shortcuts.
   // The game only binds unmodified keys plus Ctrl+digit (control groups); anything
   // held with Cmd (meta) or Alt — Cmd+1 to switch tabs, Cmd+R to reload, … — is
   // left for the browser. The modifier keys themselves are always forwarded so the
   // engine can track held state (for select-all, shift-queue, group assign).
   const MOD_SC = new Set([224, 225, 228, 229]);
-  if (!x.openbw_shortcut_card || !x.openbw_activate_command)
-    throw new Error('This engine needs rebuilding for keyboard customization. Rebuild the browser engine and any optional bot modules.');
+  if (!x.openbw_shortcut_card || !x.openbw_activate_command || !x.openbw_camera)
+    throw new Error('This engine needs rebuilding for the interface controls. Rebuild the browser engine and any optional bot modules.');
   const physicalModifiers = new Set();
   const heldShortcuts = new Map();
   let capsLockState;
@@ -486,10 +588,16 @@ function wireInput(canvas, x) {
   };
   wireInput.shortcutError = shortcutError;
   wireInput.releaseKeys = () => {
+    cancelHudPresses();
+    tips.hide();
+    clearEdgeScrolling();
     for (const scancode of heldShortcuts.values()) x.openbw_key(0, 0, scancode);
     heldShortcuts.clear();
     physicalModifiers.clear();
     for (const scancode of MOD_SC) x.openbw_key(0, 0, scancode);
+    for (const button of gameMouseButtons) x.openbw_mouse_button(0, sdlButton(button),
+      Math.max(0, Math.min(canvas.width - 1, vx | 0)), Math.max(0, Math.min(canvas.height - 1, vy | 0)), 1);
+    gameMouseButtons.clear();
     x.openbw_render(performance.now());
   };
   window.addEventListener('blur', wireInput.releaseKeys);
@@ -500,6 +608,7 @@ function wireInput(canvas, x) {
     x.openbw_render(performance.now());
   };
   const key = (down) => (e) => {
+    if ($('overlay').style.display !== 'none') return;
     let press = down;
     if (e.code === 'CapsLock') {
       const state = e.getModifierState('CapsLock');
@@ -513,7 +622,9 @@ function wireInput(canvas, x) {
     if (!down && heldShortcuts.has(e.code)) {
       x.openbw_key(0, 0, heldShortcuts.get(e.code)); heldShortcuts.delete(e.code);
     }
-    if (interfaceOptions.open ||
+    if (interfaceOptions.open || (e.target.closest?.('button,summary') &&
+        (e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey &&
+        (wireInput.menu?.isOpen || e.target.matches(':focus-visible'))) ||
         document.activeElement?.matches('input, select, textarea, [contenteditable="true"]')) {
       if (!down) x.openbw_key(0, 0, SCANCODE[e.code] || 0);
       if (!down && MOD_SC.has(sc)) restoreModifiers();
@@ -593,7 +704,7 @@ function wireInput(canvas, x) {
     const mission = $('mission-hud'), objectives = $('mission-objectives-text');
     const missionBounds = mission.getBoundingClientRect();
     const signature = [innerWidth, innerHeight, mapRight, mapTop, mapHeight, cardBounds.left,
-      cardBounds.width, cardBounds.height, status.offsetHeight, wires.offsetHeight, heading?.offsetHeight,
+      cardBounds.width, cardBounds.height, status.offsetHeight, wires.offsetHeight, wires.childElementCount, heading?.offsetHeight,
       missionBounds.top, missionBounds.height, $('resources').offsetHeight, $('topbar').offsetHeight,
       card.className, card.closest('#hud') ? 1 : 0, $('mission-objectives').open].join(':');
     if (signature === lastHUDLayout) return;
@@ -602,7 +713,12 @@ function wireInput(canvas, x) {
     const gapLeft = mapRight + 8, gapRight = cardBounds.left - 8;
     const stacked = info && gapRight - gapLeft < (innerWidth > innerHeight ? 96 : 160);
     document.body.classList.toggle('stacked-selection', stacked);
-    const width = stacked ? Math.max(96, innerWidth - gapLeft - 8) : Math.max(96, Math.min(360, gapRight - gapLeft));
+    const count = wires.childElementCount;
+    const groupWidth = count > 1 && wires.parentElement === $('hud')
+      ? count * wires.firstElementChild.offsetWidth + (count - 1) * parseFloat(getComputedStyle(wires).columnGap)
+      : 0;
+    const width = stacked ? Math.max(96, innerWidth - gapLeft - 8)
+      : Math.max(96, Math.min(Math.max(360, groupWidth), Math.floor(gapRight - gapLeft)));
     const left = stacked ? gapLeft : Math.max(gapLeft, Math.min((innerWidth - width) / 2, gapRight - width));
     document.body.style.setProperty('--selection-left', `${Math.round(left)}px`);
     document.body.style.setProperty('--selection-width', `${Math.round(width)}px`);
@@ -670,6 +786,14 @@ function wireInput(canvas, x) {
   };
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (wireInput.menu?.isOpen || interfaceOptions.open) return;
+    const scroller = domUnderCursor()?.closest('.command-grid, #status, #wires, #mission-objectives-text');
+    if (scroller) {
+      if (scroller.scrollWidth > scroller.clientWidth) scroller.scrollLeft += e.deltaX || e.deltaY;
+      else scroller.scrollTop += e.deltaY;
+      wireInput.refreshVirtualHover();
+      return;
+    }
     if (e.ctrlKey || e.metaKey) {
       setZoom(zoom * Math.exp(-e.deltaY * 0.01));
       return;
@@ -753,11 +877,12 @@ function wireInput(canvas, x) {
     };
     button.addEventListener('pointerdown', (event) => {
       assigned = false;
+      button.classList.add('holding');
       holdTimer = setTimeout(save, 450);
       button.setPointerCapture(event.pointerId);
     });
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
-      button.addEventListener(event, () => clearTimeout(holdTimer));
+      button.addEventListener(event, () => { clearTimeout(holdTimer); button.classList.remove('holding'); });
     button.addEventListener('contextmenu', event => event.preventDefault());
     button.onclick = () => {
       if (!assigned) pressKey(button.dataset.touchGroup.charCodeAt(0));
@@ -772,10 +897,11 @@ function wireInput(canvas, x) {
   }
   updateZoomButtons();
   document.body.classList.add('playing');
-  if (window.lucide) window.lucide.createIcons();
+  renderIcons(document);
 
   canvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
+    if (wireInput.menu?.isOpen) { wireInput.menu.close(); return; }
     clearInspect();
     if (e.touches.length >= 2) {
       if (tt?.mode === 'pinch') return;
@@ -914,6 +1040,8 @@ async function instantiateWasm(moduleName, imports, identify = false, prepared =
   const url = './' + moduleName + (DEV ? '?t=' + Date.now() : '?v=' + BUILD);
   const response = await fetch(url, DEV ? { cache: 'no-store' } : {});
   if (!response.ok) {
+    if (response.status === 404 && moduleName === 'portraits.wasm')
+      throw new Error('Build the optional portraits.wasm module and reload.');
     if (response.status === 404 && moduleName !== 'openbw.wasm')
       throw new Error('Computer-opponent module ' + moduleName + ' is not built locally. Set all opponent slots to None.');
     throw new Error('Could not load ' + moduleName + ': HTTP ' + response.status + '.');
@@ -961,6 +1089,7 @@ async function makeBotReplica(assets, moduleName, slots, botSlot, w, h) {
 // and a few frames of input delay. Both peers must pass an identical `slots` list.
 // Bot-vs-bot spectate adds { spectate:true, bot:{slot,module}, bot2:{slot,module} }.
 async function boot(session) {
+  loading.stage(0, 'Checking game files…');
   let briefingActive = !!session.mission;
   let sessionFailed = false;
   let missionTicks = 0;
@@ -974,7 +1103,8 @@ async function boot(session) {
   // and Chrome offers to kill the page" freeze. By the first click/keypress the teardown
   // is long finished (and a gesture is also what the autoplay policy wants). Sounds the
   // engine loads before then are stashed as raw WAVs and decoded when audio comes up.
-  let audioCtx = null, masterGain = null;
+  let audioCtx = null, masterGain = null, effectsGain, narrationGain;
+  const narrationChannel = 63;
   const pendingWavs = {};    // id -> Uint8Array, loaded before the context existed
   let muted = false;
   try { muted = localStorage.getItem('openbw-muted') === '1'; } catch {}
@@ -984,7 +1114,11 @@ async function boot(session) {
     catch (e) { console.warn('[audio] no AudioContext — running silent:', e && e.message); return; }
     masterGain = audioCtx.createGain();
     masterGain.connect(audioCtx.destination);
-    applyMute();
+    effectsGain = audioCtx.createGain();
+    narrationGain = audioCtx.createGain();
+    effectsGain.connect(masterGain);
+    narrationGain.connect(masterGain);
+    syncVolume();
     for (const id of Object.keys(pendingWavs)) { decodeWav(+id, pendingWavs[id]); delete pendingWavs[id]; }
   };
   addEventListener('pointerdown', ensureAudio);
@@ -998,10 +1132,16 @@ async function boot(session) {
   });
 
   const muteBtn = $('mute');
+  const syncVolume = () => {
+    if (!masterGain) return;
+    const { volume, effects, narration } = interfaceOptions.preferences;
+    masterGain.gain.value = muted ? 0 : volume / 100;
+    effectsGain.gain.value = effects / 100;
+    narrationGain.gain.value = narration / 100;
+  };
   const applyMute = () => {
-    if (masterGain) masterGain.gain.value = muted ? 0 : 1;
-    muteBtn.innerHTML = `<i data-lucide="${muted ? 'volume-x' : 'volume-2'}"></i>`;
-    window.lucide?.createIcons();
+    syncVolume();
+    setIcon(muteBtn, muted ? 'volume-x' : 'volume-2');
     const label = muted ? 'Unmute sound' : 'Mute sound';
     muteBtn.title = label + (shortcutHint('ui:sound') ? ` (${shortcutHint('ui:sound')})` : '');
     muteBtn.setAttribute('aria-label', label);
@@ -1044,7 +1184,7 @@ async function boot(session) {
     source.buffer = buf;
     const gain = audioCtx.createGain();
     gain.gain.value = gainFor(volume);
-    source.connect(gain).connect(masterGain);
+    source.connect(gain).connect(channel >= narrationChannel - 1 ? narrationGain : effectsGain);
     const rec = { source, gain, playing: true };
     source.onended = () => { if (soundChannels[channel] === rec) rec.playing = false; };
     soundChannels[channel] = rec;
@@ -1102,7 +1242,7 @@ async function boot(session) {
     ...audio,
   };
 
-  setMsg('Starting engine…');
+  loading.stage(2, 'Starting engine…');
   const imports = { wasi_snapshot_preview1: makeWasi(getMemory), env };
   // In dev, a unique URL + no-store defeats Chrome's aggressive HTTP/compiled-
   // wasm caching so rebuilds are picked up. In production we want the opposite:
@@ -1129,6 +1269,8 @@ async function boot(session) {
   const ctx = canvas.getContext('2d');
 
   hb('boot:engine-init');
+  session.signal?.throwIfAborted();
+  loading.stage(3, session.resume ? 'Checking saved game…' : 'Preparing the game…');
   zoom = Math.min(zoom, zoomMax());
   x._initialize();
   const { slots, mySlot, link = null, delay = 0 } = session;
@@ -1180,6 +1322,7 @@ async function boot(session) {
   // persists. Wired here because it drives the wasm, which is now instantiated.
   const settingsBtn = $('settingsbtn'), optLines = $('opt-lines');
   const gameMenu = createGameMenu(() => {
+    wireInput.capture.release();
     wireInput.releaseKeys();
     x.openbw_mouse_move(-1, -1);
   });
@@ -1196,26 +1339,6 @@ async function boot(session) {
     try { localStorage.setItem('openbw-order-lines', optLines.checked ? '1' : '0'); } catch {}
     x.openbw_set_order_lines(optLines.checked ? 1 : 0);
   };
-  // Mouse lock (pointer capture) + fullscreen. The lock preference persists; the lock
-  // itself engages on the next game click (browsers require a user gesture).
-  const optLock = $('opt-mouselock');
-  try { optLock.checked = localStorage.getItem('openbw-mouselock') === '1'; } catch {}
-  wireInput.lockWanted = optLock.checked;
-  optLock.onchange = () => {
-    wireInput.lockWanted = optLock.checked;
-    try { localStorage.setItem('openbw-mouselock', optLock.checked ? '1' : '0'); } catch {}
-    if (!optLock.checked && document.pointerLockElement) document.exitPointerLock();
-  };
-  // Esc releases the pointer lock; reflect that in the checkbox so it doesn't stay
-  // ticked (and silently re-engage on the next click). Fullscreen's automatic lock
-  // is independent of the checkbox and doesn't count.
-  document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && optLock.checked && !fullscreenElement()) {
-      optLock.checked = false;
-      wireInput.lockWanted = false;
-      try { localStorage.setItem('openbw-mouselock', '0'); } catch {}
-    }
-  });
   const fsBtn = $('opt-fullscreen');
   const appMode = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches
     || (window.matchMedia('(display-mode: fullscreen)').matches && !fullscreenElement());
@@ -1225,12 +1348,15 @@ async function boot(session) {
     : document.webkitFullscreenEnabled !== false && (root.webkitRequestFullscreen || root.webkitRequestFullScreen)
       ? () => (root.webkitRequestFullscreen || root.webkitRequestFullScreen).call(root) : null;
   const updateFullscreenButton = () => {
+    const active = !!fullscreenElement();
     fsBtn.disabled = appMode || !requestFullscreen;
+    const action = active ? 'Exit fullscreen' : 'Enter fullscreen';
     const label = appMode ? 'App mode' : !requestFullscreen ? 'Fullscreen unavailable'
-      : fullscreenElement() ? 'Exit fullscreen' : coarsePointer() ? 'Fullscreen'
-        : 'Fullscreen' + (shortcutHint('ui:fullscreen') ? ` (${shortcutHint('ui:fullscreen')})` : '');
+      : action + (!coarsePointer() && shortcutHint('ui:fullscreen') ? ` (${shortcutHint('ui:fullscreen')})` : '');
+    setIcon(fsBtn, active ? 'minimize' : 'maximize');
     $('fullscreen-label').textContent = label;
     fsBtn.setAttribute('aria-label', label);
+    fsBtn.setAttribute('aria-pressed', String(active));
     fsBtn.title = !requestFullscreen && !appMode
       ? 'On iPhone, use Safari Share > Add to Home Screen, leave Open as Web App enabled, then launch the Home Screen icon.' : label;
   };
@@ -1261,13 +1387,10 @@ async function boot(session) {
     requestAnimationFrame(() => wireInput.resize());
     if (fullscreenElement()) {
       if (navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock(['Escape']).catch(() => {});
-      // Capture the mouse too: without pointer lock, macOS reveals the menu bar when
-      // the cursor touches the screen top. If the activation expired, the next click
-      // engages it (the canvas click handler treats fullscreen as lock-wanted).
-      if (!coarsePointer() && canvas.requestPointerLock)
-        Promise.resolve(canvas.requestPointerLock()).catch(() => {});
-    } else if (navigator.keyboard && navigator.keyboard.unlock) {
-      navigator.keyboard.unlock();
+      // Lock only on an opted-in map click. Unlocking restores the browser pointer
+      // to the lock origin, which must never be the fullscreen button.
+    } else {
+      navigator.keyboard?.unlock?.();
     }
   };
   document.addEventListener('fullscreenchange', fullscreenChanged);
@@ -1297,6 +1420,8 @@ async function boot(session) {
   const toMainMenu = () => location.replace(session.mission ? campaignMenuAddress(session.mission.id) : location.origin + location.pathname + '?campaign=0');
   const showGameOver = (title, won) => {
     if (gameOverShown) return;
+    wireInput.capture.release();
+    wireInput.tips.hide();
     gameOverShown = true;
     $('go-progress').textContent = session.mission && won ? `Mission ${playingTitle} complete.` : playingContext;
     if (session.mission) {
@@ -1439,6 +1564,7 @@ async function boot(session) {
   // play runs the exact code path multiplayer will — versioned by net.js's BUILD query so
   // a deploy can't pair a fresh openbw.js with a stale net.js.
   const { Lockstep, PeerDepartures } = await import('./net.js?v=' + BUILD);
+  let localOrder = 0;
   const lockstep = new Lockstep({
     x, memory,
     slots: slots.map((s) => s.slot),
@@ -1447,10 +1573,12 @@ async function boot(session) {
     send: (msg) => { if (link && msg.t === 'turn') link.sendTurn(msg.f, msg.d); },
     bot: session.bot || null,
     shadow, bot2,   // set only when spectating a bot-vs-bot match
-    onTurn: session.mission ? (tick, owner, bytes) => {
+    onTurn: (tick, owner, bytes) => {
+      if (owner === mySlot && !session.spectate) localOrder++;
+      if (!session.mission) return;
       if (owner !== mySlot) throw new Error('Unexpected campaign input owner.');
       missionTurns.push({ tick, bytes: Array.from(bytes) });
-    } : null,
+    },
   });
   let dropped = null;   // set when the peer is gone
   let over = false;     // game finished (win / lose / disconnect) — stop stepping
@@ -1685,7 +1813,7 @@ async function boot(session) {
   // reflows the flex row, so the remaining icons shift left rather than leaving a gap.
   pauseBtn.style.display = link ? 'none' : '';
   $('menu-pause').hidden = !!link;
-  $('menu-pause').onclick = () => pauseBtn.click();
+  $('menu-pause').onclick = () => { gameMenu.close(); pauseBtn.click(); };
   interfaceOptions.setMissionActive(!!session.mission);
   // One centre banner serves every state: an explicit message (disconnect/desync) wins,
   // otherwise paused, otherwise blocked waiting on a peer's turn.
@@ -1707,7 +1835,9 @@ async function boot(session) {
   const applyPause = () => {
     pauseBtn.classList.toggle('is-paused', paused);
     pauseBtn.title = (paused ? 'Resume' : 'Pause') + (shortcutHint('ui:pause') ? ` (${shortcutHint('ui:pause')})` : '');
-    $('menu-pause').textContent = paused ? 'Resume game' : 'Pause game';
+    pauseBtn.ariaLabel = paused ? 'Resume' : 'Pause';
+    $('menu-pause-label').textContent = paused ? 'Resume game' : 'Pause game';
+    for (const button of [pauseBtn, $('menu-pause')]) setIcon(button, paused ? 'play' : 'pause');
     updateBanner();
   };
   pauseBtn.onclick = () => {
@@ -1721,9 +1851,10 @@ async function boot(session) {
   applyPause();
   let optionsPausedGame = false;
   interfaceOptions.setGameHooks({
+    volume: syncVolume,
     open() {
       gameMenu.close();
-      if (document.pointerLockElement) document.exitPointerLock();
+      wireInput.capture.release();
       x.openbw_mouse_move(-1, -1);
       wireInput.releaseKeys();
       optionsPausedGame = !link && !paused;
@@ -1776,6 +1907,11 @@ async function boot(session) {
     iconCache.set(id, url);
     return url;
   };
+  let portraitPlayer;
+  const getPortraitPlayer = () => portraitPlayer ??= createPortraitPlayer(assets, instantiateWasm, makeWasi);
+  const classicHud = createClassicHud({ engine: x, options: interfaceOptions, race: x.openbw_player_race(), iconURL, wireInput,
+    createPlayer: getPortraitPlayer });
+  classicHud.apply();
 
   const missionDecoder = new TextDecoder('windows-1252');
   const missionText = pointer => {
@@ -1816,7 +1952,6 @@ async function boot(session) {
     updateObjectives(missionText(x.openbw_mission_objectives()));
   };
   const narratorName = type => type === 106 ? 'Adjutant' : type === 23 ? 'Edmund Duke' : type === 19 ? 'Jim Raynor' : missionText(x.openbw_mission_unit_name(type));
-  const narrationChannel = 63;
   let captionUntil = 0;
   let lastMissionSequence = 0;
   function stopNarration() {
@@ -1912,17 +2047,35 @@ async function boot(session) {
   let briefingActions = [];
   let briefingTalkingUntil = 0;
   const briefingPortraits = new Map();
-  function showBriefingPortrait(slot) {
+  const briefingMovie = $('briefing-movie'), briefingIcon = $('briefing-portrait');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let activeSlot;
+  function showBriefingPortrait(slot, until = 0) {
+    activeSlot = slot;
+    briefingTalkingUntil = until;
     const unit = briefingPortraits.get(slot);
-    $('briefing-portrait').hidden = unit === undefined;
+    briefingMovie.hidden = true;
+    briefingIcon.hidden = unit === undefined;
     $('briefing-speaker').textContent = unit === undefined ? '' : narratorName(unit);
-    if (unit !== undefined) { $('briefing-portrait').src = iconURL(unit); $('briefing-portrait').alt = narratorName(unit); }
+    if (unit !== undefined) briefingIcon.src = iconURL(unit);
+    portraitPlayer?.reset();
+  }
+  function renderBriefingPortrait() {
+    const unit = briefingPortraits.get(activeSlot);
+    if (unit === undefined || document.hidden) return;
+    const mode = interfaceOptions.resolved.briefingPortraits;
+    const animate = mode === 'archive' || (mode === 'auto' && !reducedMotion.matches);
+    const talking = briefingClock < briefingTalkingUntil;
+    const playing = animate && getPortraitPlayer().render(briefingMovie, unit, activeSlot, 0, talking);
+    if (briefingMovie.hidden === playing) {
+      briefingMovie.hidden = !playing;
+      briefingIcon.hidden = playing;
+    }
   }
   function briefingFrame(now) {
     if (!briefingActive || !briefingPlaying) return;
     if (!document.hidden) briefingClock += Math.min(100, Math.max(0, now - briefingLast));
     briefingLast = now;
-    if (briefingClock >= briefingTalkingUntil) $('briefing-portrait').dataset.talking = 'false';
     while (briefingPlaying && briefingClock >= briefingUntil && briefingIndex < briefingActions.length) {
       const [type, text, sound, time, slot, amount, modifier, unit] = briefingActions[briefingIndex++];
       if (type === 1) briefingUntil = briefingClock + Math.max(0, time);
@@ -1933,23 +2086,24 @@ async function boot(session) {
       }
       if (type === 4) $('briefing-objectives').textContent = missionString(text);
       if (type === 5) { briefingPortraits.set(slot, unit); showBriefingPortrait(slot); }
-      if (type === 6) { briefingPortraits.delete(slot); showBriefingPortrait(slot); }
-      if (type === 7) {
-        showBriefingPortrait(slot);
-        briefingTalkingUntil = briefingClock + Math.max(0, time);
-        $('briefing-portrait').dataset.talking = 'true';
+      if (type === 6) {
+        briefingPortraits.delete(slot);
+        if (activeSlot === slot) showBriefingPortrait(undefined);
       }
+      if (type === 7) showBriefingPortrait(slot, briefingClock + Math.max(0, time));
       if (type === 8) {
-        showBriefingPortrait(slot);
         briefingUntil = briefingClock + x.openbw_mission_transmission_time(time, amount, modifier);
+        showBriefingPortrait(slot, briefingUntil);
       }
       if (type === 9 && session.mission.id === 'tutorial') $('briefing-skip-tutorial').hidden = false;
     }
     if (briefingIndex === briefingActions.length && briefingClock >= briefingUntil) {
       briefingPlaying = false;
+      briefingTalkingUntil = 0;
       $('briefing-state').textContent = 'Complete';
       $('briefing-play').querySelector('span').textContent = 'Replay Briefing';
     }
+    renderBriefingPortrait();
   }
   if (session.mission) {
     const stream = readCString(x.openbw_mission_briefing()).trim();
@@ -1969,6 +2123,7 @@ async function boot(session) {
     $('briefing-play').onclick = () => {
       stopNarration(); ensureAudio();
       briefingPortraits.clear();
+      showBriefingPortrait(undefined);
       briefingIndex = 0; briefingClock = 0; briefingUntil = 0; briefingLast = performance.now();
       briefingPlaying = true;
       $('briefing-state').textContent = 'Playing';
@@ -1977,6 +2132,7 @@ async function boot(session) {
     $('briefing-begin').onclick = () => {
       stopNarration(); ensureAudio();
       briefingPlaying = false; briefingActive = false;
+      showBriefingPortrait(undefined);
       $('mission-briefing').hidden = true;
       $('mission-hud').hidden = false;
       x.openbw_mission_begin();
@@ -1986,7 +2142,7 @@ async function boot(session) {
     $('briefing-return').onclick = returnToStartup;
   }
 
-  let cardPointer = null, moreCommands = false, moreContext = '';
+  let cardPointer = null, moreCommands = false, moreContext = '', classicPage = 0, classicContext = '';
   const compactCommands = createCompactCommands();
   const updateCard = () => {
     if (cardPointer !== null) return;
@@ -1995,6 +2151,7 @@ async function boot(session) {
     const mobile = coarsePointer();
     const options = interfaceOptions.resolved;
     const strip = options.buildings === 'strip';
+    const classic = classicHud.active;
     const live = wireInput.shortcuts();
     const cursor = x.openbw_cursor();
     const targeting = cursor === 1 || cursor === 2 || cursor === 4;
@@ -2002,15 +2159,18 @@ async function boot(session) {
     const pinMove = useCompact && options.groundTap === 'attack-move' && x.openbw_touch_attack_move_available?.() === 1;
     const compact = useCompact
       ? compactCommands(live.rows.filter(row => !strip || !row.command.startsWith('advanced-menu:')), live.context, pinMove) : null;
-    const selection = compact ? readCString(x.openbw_wires()).split('\n').filter(Boolean).map(row => row.split('\t')[0]).join(',') : '';
+    const selection = compact || classic ? readCString(x.openbw_wires()).split('\n').filter(Boolean).map(row => row.split('\t')[0]).join(',') : '';
     const context = compact ? `${live.context}|${selection}|${pinMove}` : '';
     if (context !== moreContext || !compact) moreCommands = false;
     moreContext = context;
+    const pageContext = classic ? `${live.context}|${selection}` : '';
+    if (pageContext !== classicContext) classicPage = 0;
+    classicContext = pageContext;
     cardEl.classList.toggle('compact-card', !!compact);
     cardEl.classList.toggle('compact-more', !!compact && moreCommands);
     document.body.classList.toggle('compact-commands', !!compact);
     if (compact) {
-      const columns = compact.worker ? 2 : innerWidth > innerHeight || innerHeight < 430 ? 3 : 2;
+      const columns = compact.primary.length === 4 ? 2 : innerWidth > innerHeight || innerHeight < 430 ? 3 : 2;
       document.body.style.setProperty('--compact-columns', columns);
       document.body.style.setProperty('--compact-rows', Math.ceil(compact.primary.length / columns));
     }
@@ -2022,7 +2182,7 @@ async function boot(session) {
       const commands = rows.map(row => row.split('\t'));
       const buildMenu = title === 'Build' || title === 'Advanced Build';
       const canMove = commands.some(command => command[1] === 'Move');
-      const hasDetails = commands.some(command => +command[4] || +command[5] || command[7] || command[8]);
+      const hasDetails = commands.some(command => +command[4] || +command[5] || command[7] || command[8] || command[11]);
       $('touch-queue').hidden = !canMove || buildMenu;
       $('touch-info').hidden = targeting || !hasDetails;
       document.body.classList.toggle('touch-targeting', targeting);
@@ -2034,7 +2194,7 @@ async function boot(session) {
     if (!mobile) document.body.classList.remove('touch-targeting');
     document.body.classList.toggle('touch-building-menu', strip &&
       ['Build', 'Advanced Build'].includes(text.split('\n')[0].split('\t')[0]));
-    const presentation = mobile + '\n' + strip + '\n' + moreCommands + '\n' + context + '\n' +
+    const presentation = mobile + '\n' + strip + '\n' + moreCommands + '\n' + context + '\n' + classic + ':' + classicPage + '\n' +
       (compact ? live.rows.map(row => row.fields.join('\t')).join('\n') : '') + '\n' + text;
     if (presentation === lastCard) return;
     lastCard = presentation;
@@ -2057,6 +2217,12 @@ async function boot(session) {
       commands.sort((left, right) => touchBuildOrder.indexOf(left.split('\t')[3]) - touchBuildOrder.indexOf(right.split('\t')[3]));
       lines.splice(1, lines.length - 1, ...commands);
     } else touchBuildOrder = [];
+    if (classic) {
+      const page = classicCommandPage(lines.slice(1), classicPage);
+      classicPage = page.page;
+      $('classic-page').textContent = page.pages > 1 ? `${page.page + 1}/${page.pages}` : '';
+      lines.splice(1, lines.length - 1, ...page.rows);
+    }
     // Title line: name \t "HP x/y" \t <second stat, e.g. Shields / Minerals — may be empty>.
     // It ticks every frame whenever the unit's HP/energy changes — e.g. a building whose HP
     // counts up during construction. Rebuilding the whole card each tick replaces the button
@@ -2073,7 +2239,7 @@ async function boot(session) {
     const shortcutSettings = interfaceOptions.preferences.hotkeys;
     const keyHints = new Map(shortcuts.activeShortcuts(live.rows, shortcutSettings, live.visible).map(row => [row.id, row.chord]));
     const shortcutRows = shortcuts.commandShortcuts(text);
-    const btnSig = mobile + '\n' + moreCommands + '\n' + JSON.stringify(shortcutSettings) + '\n' + lines.slice(1).join('\n');
+    const btnSig = classic + '\n' + mobile + '\n' + moreCommands + '\n' + JSON.stringify(shortcutSettings) + '\n' + lines.slice(1).join('\n');
     if (btnSig === lastBtnSig) {
       // Buttons unchanged: refresh only the title spans, leaving the .cmd nodes (and any
       // in-flight click on them) intact.
@@ -2092,7 +2258,8 @@ async function boot(session) {
       const building = id >= 106 && id <= 173;
       const url = id >= 0 ? iconURL(id) : '';
       const ico = f[10] === 'ui-more' ? '<i class="ico" data-lucide="ellipsis"></i>'
-        : f[10] === 'ui-back' ? '<i class="ico" data-lucide="arrow-left"></i>'
+        : f[10] === 'ui-back' || f[10] === 'ui-page-prev' ? '<i class="ico" data-lucide="arrow-left"></i>'
+        : f[10] === 'ui-page-next' ? '<i class="ico" data-lucide="arrow-right"></i>'
         : mobile && f[1] === 'Confirm' ? '<i class="ico" data-lucide="check"></i>'
         : url ? `<img class="ico" src="${url}">` : '';
       const esc27 = f[0].charCodeAt(0) === 27;
@@ -2112,10 +2279,8 @@ async function boot(session) {
         ? `<b class="m">${mIco}${minC}</b>${gasC ? ` <b class="g">${gIco}${gasC}</b>` : ''}`
         : '';
       const req = f.length > 7 ? f[7] : '';
-      const requirement = off && req ? `<div class="d">Requires ${esc(req)}</div>` : '';
-      const popup = (desc || costInner || requirement)
-        ? `<span class="cost"><div class="d">${esc(label)}</div>${desc ? `<div class="d">${esc(desc)}</div>` : ''}${requirement}${costInner ? `<div>${costInner}</div>` : ''}</span>`
-        : '';
+      const blocked = off ? f[11] || (req ? `Requires ${req}` : '') : '';
+      const requirement = blocked ? `<div class="d">${esc(blocked)}</div>` : '';
       // Light up the button matching the unit's current order (Move while moving, etc.).
       const active = f.length > 9 && f[9] === '1' ? ' active' : '';
       // Wrap the label in one span so the flex `gap` on .cmd spaces only the icon from
@@ -2125,16 +2290,23 @@ async function boot(session) {
       const { index, badge: badgeText } = shortcuts.commandHint(label, hint, f[10]);
       const labelHTML = index < 0 ? esc(label)
         : `${esc(label.slice(0, index))}<b class="shortcut-character">${esc(label[index])}</b>${esc(label.slice(index + 1))}`;
+      const popupLabel = classic ? `${labelHTML}${badgeText ? ` (${esc(badgeText)})` : ''}` : esc(label);
+      const popup = (classic || desc || costInner || requirement)
+        ? `<span class="cost"><div class="d">${popupLabel}</div>${desc ? `<div class="d">${esc(desc)}</div>` : ''}${requirement}${costInner ? `<div>${costInner}</div>` : ''}</span>`
+        : '';
       const badge = badgeText ? `<span class="shortcut-hint">${esc(badgeText)}</span>` : '';
-      html += `<button type="button" class="cmd${off}${poor}${active}" data-key="${dataKey}" data-command="${esc(f[10] || '')}" data-building="${building}" aria-label="${esc(label)}" aria-disabled="${!!off}" aria-expanded="false">${ico}<span class="lbl">${labelHTML}</span><span class="touch-cost">${costInner}</span>${popup}${badge}</button>`;
+      html += `<button type="button" class="cmd${off}${poor}${active}" data-key="${dataKey}" data-command="${esc(f[10] || '')}" data-building="${building}" aria-label="${esc(label)}" aria-disabled="${!!off}" aria-description="${esc(blocked)}" aria-expanded="false">${ico}<span class="lbl">${labelHTML}</span><span class="touch-cost">${costInner}</span>${popup}${badge}</button>`;
     }
     const scrollLeft = cardEl.querySelector('.command-grid')?.scrollLeft || 0;
+    wireInput.tips.clearWithin(cardEl);
     cardEl.innerHTML = `<div class="card-heading">${titleHtml}</div><div class="command-grid">${html}</div>`;
-    if (mobile && window.lucide) window.lucide.createIcons();
+    if (mobile || classic) renderIcons(cardEl);
+    wireInput.refreshVirtualHover();
     if (strip && buildMenu) cardEl.querySelector('.command-grid').scrollLeft = scrollLeft;
     wireInput.updateHUDPlacement();
   };
   interfaceOptions.subscribe(() => {
+    classicHud.apply();
     gameMenu.refresh();
     applyCommandPresentation();
     wireInput.syncTouchControls();
@@ -2164,7 +2336,7 @@ async function boot(session) {
     else if (id === 'ui:fullscreen') toggleFullscreen();
     else if (id === 'ui:zoom-in') $('touch-zoom-in').click();
     else if (id === 'ui:zoom-out') $('touch-zoom-out').click();
-    else if (id === 'ui:chat') { chatInput.style.display = 'block'; chatInput.focus(); }
+    else if (id === 'ui:chat') { wireInput.capture.release(); chatInput.style.display = 'block'; chatInput.focus(); }
     else if (id === 'ui:objectives' && session.mission) {
       if (interfaceOptions.preferences.objectives === 'menu') {
         gameMenu.show('objectives');
@@ -2195,6 +2367,13 @@ async function boot(session) {
   cardEl.addEventListener('click', (e) => {
     const cmd = e.target.closest('.cmd');
     if (!cmd) return;
+    if (cmd.dataset.command === 'ui-page-prev' || cmd.dataset.command === 'ui-page-next') {
+      if (cmd.getAttribute('aria-disabled') === 'true') return;
+      classicPage += cmd.dataset.command === 'ui-page-next' ? 1 : -1;
+      lastCard = ''; lastBtnSig = null;
+      updateCard();
+      return;
+    }
     if (cmd.dataset.command === 'ui-more' || cmd.dataset.command === 'ui-back') {
       moreCommands = cmd.dataset.command === 'ui-more';
       lastCard = ''; lastBtnSig = null;
@@ -2257,6 +2436,7 @@ async function boot(session) {
         c.style.width = c.style.height = (box === 64 ? 64 : 38) + 'px';
         if (box === 64) c.className = 'big';   // padded background around the single big frame
         c.dataset.id = r[0];
+        c.dataset.name = r[1];
         c.onclick = () => x.openbw_debug_select(+c.dataset.id, 0);   // click = select just this unit
         wiresEl.appendChild(c);
       });
@@ -2281,13 +2461,15 @@ async function boot(session) {
     if (key !== lastStatusKey) {
       lastStatusKey = key;
       statusBar = null; statusPercent = null; lastBarPct = -1;
+      wireInput.tips.clearWithin(statusEl);
       statusEl.replaceChildren();
       if (!text) return;
       for (let i = 1; i < p.length; i++) {
-        const item = document.createElement('span');
+        const item = document.createElement('button');
+        item.type = 'button';
         item.className = `q${i === 1 ? ' cur' : ''}`;
         item.dataset.slot = String(i - 1);
-        item.title = `Cancel ${p[i]}`;
+        item.ariaLabel = item.title = `Cancel ${p[i]} (position ${i})`;
         const name = document.createElement('span');
         name.textContent = p[i];
         item.append(name);
@@ -2321,9 +2503,7 @@ async function boot(session) {
       bctx.putImageData(img, 0, 0);
     }
   };
-  // Cancel a queued item (resources refunded). mousedown, not click: acts on the press
-  // and stays reliable even if the chip list happens to rebuild mid-interaction.
-  statusEl.addEventListener('mousedown', (e) => {
+  statusEl.addEventListener('click', (e) => {
     if (e.button !== 0) return;
     const q = e.target.closest('.q');
     if (q && q.dataset.slot !== undefined) x.openbw_cancel(+q.dataset.slot);
@@ -2434,19 +2614,32 @@ async function boot(session) {
   }
   const updateCursorOverlay = () => {
     if (!curCanvas) return;
+    const [px, py] = wireInput.cursorPos();
+    const r = canvas.getBoundingClientRect();
+    const cx = r.left + px * r.width / canvas.width, cy = r.top + py * r.height / canvas.height;
+    // A captured selection drag keeps its world cursor clamped beneath the console.
+    // Over the HUD, use the UI cursor unless scrolling or pointer lock needs the overlay.
+    if (interfaceOptions.resolved.classic && document.pointerLockElement !== canvas &&
+        !document.body.classList.contains('classic-edge-scroll') && document.elementFromPoint(cx, cy) !== canvas) {
+      curCanvas.style.display = 'none';
+      return;
+    }
     const ptr = x.openbw_cursor_rgba();
     if (!ptr) { curCanvas.style.display = 'none'; return; }
     curImg.data.set(new Uint8Array(memory.buffer, ptr, curBox * curBox * 4));
     curCtx.putImageData(curImg, 0, 0);
-    const [px, py] = wireInput.cursorPos();
-    const r = canvas.getBoundingClientRect();
-    const cx = r.left + px * r.width / canvas.width, cy = r.top + py * r.height / canvas.height;
     curCanvas.style.transform = 'translate(' + (cx - curBox / 2) + 'px,' + (cy - curBox / 2) + 'px)';
     curCanvas.style.display = 'block';
   };
 
+  wireInput.edgeScrollBlocked = () => document.hidden || !document.hasFocus() ||
+    !document.body.classList.contains('playing') || gameMenu.isOpen || interfaceOptions.open ||
+    briefingActive || recovering || over || sessionFailed || classicHud.minimapPanning ||
+    document.activeElement === chatInput || (wireInput.touch && x.openbw_cursor() === 2);
+
   function renderFrame() {
     briefingFrame(performance.now());
+    wireInput.updateEdgeScrolling();
     x.openbw_render(performance.now());
     const w = x.openbw_framebuffer_width(), h = x.openbw_framebuffer_height(), ptr = x.openbw_framebuffer();
     if (w && h && ptr) {
@@ -2458,6 +2651,7 @@ async function boot(session) {
     updateWires();
     updateStatus();
     updateResources();
+    if (!briefingActive) classicHud.render(localOrder);
     updateError();
     updateMessages();
     updateCursor();
@@ -2471,7 +2665,27 @@ async function boot(session) {
     if (sessionFailed) return;
     try { renderFrame(); } catch (error) { failSession(error); }
   }
-  async function saveCurrentGame(key) {
+  let feedbackTimer;
+  function saveFeedback(text, kind = 'success') {
+    $('save-status').textContent = text;
+    const disk = $('autosave-disk');
+    for (const animation of disk.getAnimations()) animation.cancel();
+    if (kind === 'autosave') {
+      if (!document.hidden) {
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        disk.animate({ opacity: reduced ? [1, 1] : [0, 1, 1, 0] },
+          { duration: reduced ? 1400 : 560, iterations: reduced ? 1 : 2, easing: 'ease-in-out' });
+      }
+      return;
+    }
+    const feedback = $('save-feedback');
+    feedback.textContent = text;
+    feedback.classList.toggle('error', kind === 'error');
+    feedback.hidden = false;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => { feedback.hidden = true; }, kind === 'error' ? 8000 : 2200);
+  }
+  async function saveCurrentGame(key, expectedSavedAt) {
     if (!session.mission || campaignDebug || briefingActive || recovering || over || sessionFailed || x.openbw_outcome()) return;
     const camera = readCString(x.openbw_debug_dump()).match(/camera=(-?\d+),(-?\d+)/);
     const selection = readCString(x.openbw_wires()).trim().split('\n').filter(Boolean).map(line => Number(line.split('\t')[0]));
@@ -2483,11 +2697,13 @@ async function boot(session) {
     };
     try {
       const storage = await campaignSaves();
-      await storage.writeCampaignSave(key, storage.sealCampaignSave(payload));
-      $('save-status').textContent = `${key.startsWith('auto:') ? 'Autosaved' : 'Saved'} ${new Date(payload.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      await storage.writeCampaignSave(key, storage.sealCampaignSave(payload), expectedSavedAt);
+      const automatic = key.startsWith('auto:');
+      const label = automatic ? 'Autosaved' : `Saved to slot ${key.split(':')[1]}`;
+      saveFeedback(`${label} at ${new Date(payload.savedAt).toLocaleTimeString()}`, automatic ? 'autosave' : 'success');
       return true;
     } catch (error) {
-      $('save-status').textContent = `Save failed: ${error.message}`;
+      saveFeedback(`Save failed: ${error.message}`, 'error');
       throw error;
     }
   }
@@ -2496,9 +2712,21 @@ async function boot(session) {
     $('menu-save').hidden = false;
     const saveButton = $('save-game');
     saveButton.onclick = async () => {
+      const key = $('save-slot').value;
       saveButton.disabled = true;
-      try { await saveCurrentGame($('save-slot').value); } catch {}
-      finally { saveButton.disabled = false; }
+      $('save-slot').disabled = true;
+      try {
+        const storage = await campaignSaves();
+        const existing = (await storage.listCampaignSaves()).find(slot => slot.key === key);
+        if (existing && !confirm(`Replace ${existing.title} from ${new Date(existing.savedAt).toLocaleString()} in slot ${key.split(':')[1]}?`)) return;
+        $('save-status').textContent = 'Saving…';
+        if (!await saveCurrentGame(key, existing?.savedAt ?? null)) saveFeedback('Cannot save at this point in the mission.', 'error');
+      } catch (error) {
+        saveFeedback(`Save failed: ${error.message}`, 'error');
+      } finally {
+        saveButton.disabled = false;
+        $('save-slot').disabled = false;
+      }
     };
     $('campaign-menu').onclick = async () => {
       if ($('campaign-menu').dataset.discard === '1') { toMainMenu(); return; }
@@ -2508,7 +2736,7 @@ async function boot(session) {
       } catch {
         $('campaign-menu').dataset.discard = '1';
         $('campaign-menu').innerHTML = '<i data-lucide="arrow-left"></i>Leave Without Saving';
-        window.lucide?.createIcons();
+        renderIcons($('campaign-menu'));
       }
     };
     if (session.resume) {
@@ -2539,7 +2767,7 @@ async function boot(session) {
             if (x.openbw_outcome()) throw new Error('Saved game reached an unexpected mission outcome.');
           } while (missionTicks < saved.ticks && performance.now() < until);
           const progress = missionTicks / Math.max(1, saved.ticks);
-          setMsg(`${updatedEngine ? 'Verifying save on the updated engine' : `Restoring ${session.mission.title}`}: ${Math.floor(progress * 100)}%`);
+          setMsg(updatedEngine ? 'Verifying save on the updated engine…' : `Restoring ${session.mission.title}…`);
           setBar(progress);
           await new Promise(resolve => setTimeout(resolve, 0));
         }
@@ -2568,11 +2796,11 @@ async function boot(session) {
       applyPause();
       $('mission-hud').hidden = false;
       $('overlay').style.display = 'none';
-      $('save-status').textContent = updatedEngine ? 'Saved game verified and restored on the updated engine.' : 'Saved game restored.';
+      saveFeedback(updatedEngine ? 'Saved game verified and restored on the updated engine.' : 'Saved game restored.');
       stepClock = performance.now();
       stepTimer = setTimeout(stepLoop, stepMs);
     }
-    const autosave = () => saveCurrentGame(`auto:${session.mission.id}`).catch(() => {});
+    const autosave = () => saveCurrentGame(`auto:${session.mission.id}`).catch(error => console.warn('Autosave failed', error));
     const saveTimer = setInterval(autosave, 15000);
     saveBeforeLeave = autosave;
     document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
@@ -2615,11 +2843,7 @@ const mapSelect = $('map-select');
 // opponent — ZZZKBot (Zerg) or None. (One bot for now; the rest are empty.) The
 // slot rows rebuild when the map changes, since the map decides how many there are.
 $('controls').style.display = 'block';
-setMsg('Set up your game.');
-// Warn on mobile: no touch controls yet, and the first run pulls ~90 MB.
-if (/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-    (window.matchMedia && matchMedia('(pointer: coarse)').matches))
-  $('mobilewarn').style.display = 'block';
+$('loading').hidden = true;
 
 const YOU_RACES = [[1, 'Terran'], [0, 'Zerg'], [2, 'Protoss'], [-1, 'Random']];   // value = race_t, -1 = random
 // Computer opponents: dropdown value -> which wasm module + which race it plays.
@@ -2630,16 +2854,14 @@ const OPPONENTS = {
   'mcrave-t': { label: 'McRave (Terran)',   module: 'openbw-mcrave.wasm', race: 1 },
   'mcrave-z': { label: 'McRave (Zerg)',     module: 'openbw-mcrave.wasm', race: 0 },
 };
-// ZZZKBot as the default: McRave is the stronger bot but its code has latent
-// unbounded-loop bugs (see mcrave.patch's "wasm port" guards) — one rare mid-game
-// spin is still unlocated, so the default opponent is the one with a clean record.
-const DEFAULT_OPP = DEV ? 'none' : 'zzzk';
 const slotsBox = $('slots');
 const curMap = () => MAPS.find((m) => m.file === mapSelect.value) || MAPS[0];
+const setupKey = 'openbw-sandbox-setup';
+for (const map of MAPS) mapSelect.add(new Option(map.name, map.file));
 
 function renderMapInfo() {
   const m = curMap();
-  $('map-info').textContent = `${m.w}×${m.h} · ${m.tileset} · ${m.starts} players`;
+  $('map-info').textContent = `${m.w}×${m.h} · ${m.tileset} · ${m.starts} players · ${m.file === MAP_LOCAL ? 'Bundled map' : 'Online map'}`;
 }
 function updateHint() {
   if ($('spectate').checked) { $('lobby-hint').textContent = 'Watch two bots play.'; return; }
@@ -2655,16 +2877,18 @@ function buildSlots() {
   const you = document.createElement('select');   // slot 0: You, or Bot 1 when spectating
   if (spectate) { for (const [val, o] of Object.entries(OPPONENTS)) you.add(new Option(o.label, val)); you.value = 'zzzk'; }
   else { for (const [v, name] of YOU_RACES) you.add(new Option(name, v)); you.value = '1'; }
-  const youLbl = document.createElement('span'); youLbl.className = 'lbl you'; youLbl.textContent = spectate ? 'Bot 1' : 'You';
+  const youLbl = document.createElement('label'); youLbl.className = 'lbl you'; youLbl.textContent = spectate ? 'Bot 1' : 'You';
+  youLbl.htmlFor = you.id = 'solo-player';
   slotsBox.append(youLbl, you);
   const opps = [];
   for (let s = 1; s < m.starts; s++) {
-    const lbl = document.createElement('span'); lbl.className = 'lbl';
+    const lbl = document.createElement('label'); lbl.className = 'lbl';
     lbl.textContent = spectate && s === 1 ? 'Bot 2' : 'Slot ' + (s + 1);
     const sel = document.createElement('select'); sel.dataset.slot = String(s);
+    lbl.htmlFor = sel.id = `solo-slot-${s}`;
     for (const [val, o] of Object.entries(OPPONENTS)) sel.add(new Option(o.label, val));
     sel.add(new Option('None', 'none'));
-    sel.value = s === 1 ? DEFAULT_OPP : 'none';   // default to a 1v1 vs the bot
+    sel.value = s === 1 && spectate ? 'zzzk' : 'none';
     // One bot for now: picking any bot here clears any other bot slot back to None.
     sel.onchange = () => {
       if (sel.value !== 'none') for (const o of opps) if (o !== sel && o.value !== 'none') o.value = 'none';
@@ -2679,7 +2903,27 @@ function buildSlots() {
 // addEventListener (not .onchange) so the multiplayer panel's own map handler coexists.
 mapSelect.addEventListener('change', () => { renderMapInfo(); buildSlots(); });
 $('spectate').addEventListener('change', buildSlots);   // toggling swaps "You" for a 2nd bot
-renderMapInfo(); buildSlots();
+function restoreSetup(setup) {
+  mapSelect.value = MAPS.some(map => map.file === setup?.file) ? setup.file : MAP_LOCAL;
+  $('spectate').checked = setup?.spectate === true;
+  renderMapInfo();
+  buildSlots();
+  if ([...slotsBox._you.options].some(option => option.value === setup?.player)) slotsBox._you.value = setup.player;
+  const slot = slotsBox._opps[setup?.slot];
+  if (slot && Object.hasOwn(OPPONENTS, setup.bot)) {
+    slot.value = setup.bot;
+    slot.onchange();
+  }
+}
+let savedSetup;
+try { savedSetup = JSON.parse(localStorage.getItem(setupKey)); }
+catch (error) { console.warn('Could not read sandbox setup', error); }
+restoreSetup(savedSetup);
+$('reset-setup').onclick = () => {
+  restoreSetup(null);
+  try { localStorage.removeItem(setupKey); }
+  catch (error) { console.warn('Could not clear sandbox setup', error); }
+};
 
 const campaignProgressKey = 'openbw-campaign-progress-v2';
 const campaignLegacyProgressKey = 'openbw-campaign-progress-v1';
@@ -2796,13 +3040,19 @@ function campaignSelectedAsset(missionId, savedVariant) {
   const variant = savedVariant ?? pinned ?? (previous ? campaignProgress().nextScenarios[previous] : '') ?? '';
   return resolveCampaignMission(missionId, variant);
 }
-function selectGameMode(campaign) {
+function selectGameMode(campaign, multiplayer = false) {
   if (!campaign) probeMeleeMaps();
-  $('mode-sandbox').setAttribute('aria-selected', String(!campaign));
-  $('mode-campaign').setAttribute('aria-selected', String(campaign));
+  const selected = campaign ? 'mode-campaign' : multiplayer ? 'mode-multiplayer' : 'mode-sandbox';
+  for (const tab of $('play-modes').children) {
+    tab.setAttribute('aria-selected', String(tab.id === selected));
+    tab.tabIndex = tab.id === selected ? 0 : -1;
+  }
   $('campaign-setup').hidden = !campaign;
   $('overlay').classList.add('menu-mode');
-  for (const id of ['map-row', 'map-info', 'slots', 'spectate-row', 'lobby-hint', 'sandbox-start', 'mp']) $(id).hidden = campaign;
+  $('mp').hidden = !multiplayer;
+  $('map-row').hidden = $('map-info').hidden = campaign;
+  $('load-wrap').hidden = multiplayer;
+  for (const id of ['slots', 'spectate-row', 'lobby-hint', 'sandbox-start']) $(id).hidden = campaign || multiplayer;
   if (campaign) loadSelectedMission();
 }
 function loadSelectedMission() {
@@ -2845,21 +3095,27 @@ function renderCampaignSelection() {
   const choice = campaignTutorialChoice($('mission-select').value, progress);
   $('campaign-tutorial-choice').hidden = !choice;
   $('campaign-tutorial-choice').disabled = !choice;
-  $('campaign-tutorial-choice').textContent = choice?.label || '';
+  $('campaign-tutorial-choice').querySelector('span').textContent = choice?.label || '';
+  $('campaign-start').classList.toggle('secondary', choice?.mission === 'tutorial');
+  $('campaign-tutorial-choice').classList.toggle('secondary', choice?.mission === 'terran01');
   $('campaign-start-label').textContent = choice?.primary || ($('mission-select').value === 'tutorial' ? 'Play Tutorial' : 'Start Mission');
+  setIcon($('campaign-start'), choice?.mission === 'tutorial' ? 'skip-forward' : 'play');
+  setIcon($('campaign-tutorial-choice'), choice?.mission === 'terran01' ? 'skip-forward' : 'play');
   $('campaign-tutorial-info').hidden = !choice;
   const list = $('campaign-missions');
   const membership = campaignEditionIds().join(',');
   if (!list.querySelector('input') || list.dataset.missions !== membership) {
     list.replaceChildren();
     list.dataset.missions = membership;
-    let chapter = '';
+    let chapter = '', group;
     for (const option of $('mission-select').options) {
       if (!campaignEditionIds().includes(option.value)) continue;
       const label = option.parentElement.label || '';
       if (label && label !== chapter) {
-        const heading = document.createElement('h3'); heading.className = 'campaign-episode'; heading.textContent = label;
-        list.append(heading); chapter = label;
+        const heading = document.createElement('summary'); heading.className = 'campaign-episode'; heading.textContent = label;
+        group = document.createElement('details');
+        group.append(heading);
+        list.append(group); chapter = label;
       }
       const row = document.createElement('label');
       row.className = 'mission-row';
@@ -2870,21 +3126,23 @@ function renderCampaignSelection() {
       name.className = 'mission-name'; name.textContent = option.textContent;
       const state = document.createElement('span');
       state.className = 'mission-state';
-      row.append(radio, name, state); list.append(row);
+      row.append(radio, name, state); group.append(row);
     }
   }
   for (const radio of list.querySelectorAll('input')) {
     radio.disabled = !campaignUnlocked(radio.value);
     radio.checked = radio.value === $('mission-select').value;
+    if (radio.checked) radio.closest('details').open = true;
     const state = radio.parentElement.querySelector('.mission-state');
     state.textContent = radio.disabled ? completed.includes(radio.value) ? 'Won (locked)' : 'Locked' : completed.includes(radio.value) ? 'Completed' : 'Available';
     state.classList.toggle('completed', !radio.disabled && completed.includes(radio.value));
+    if (radio.disabled || completed.includes(radio.value)) setIcon(state, radio.disabled ? 'lock' : 'check');
   }
   const editionIds = campaignEditionIds($('campaign-edition').value, false);
   const cleared = editionIds.filter(id => completed.includes(id)).length;
   $('campaign-progress').hidden = campaignDebug;
   $('campaign-tools').hidden = campaignDebug;
-  $('campaign-code-tools').hidden = campaignDebug;
+  $('campaign-codes').hidden = campaignDebug;
   $('campaign-code').value = campaignProgressCode(campaignSequentialProgress(progress));
   $('campaign-progress').querySelector('span').textContent = `${cleared} of ${editionIds.length} completed`;
   $('campaign-progress').querySelector('progress').max = Math.max(1, editionIds.length);
@@ -2918,6 +3176,8 @@ async function exportCampaignSave(key, button, status) {
 }
 
 async function refreshCampaignSaves(mission) {
+  $('campaign-resume').hidden = true;
+  $('resume-time').textContent = '';
   if (campaignDebug) { $('campaign-resume').hidden = true; $('campaign-saves').replaceChildren(); return; }
   try {
     const storage = await campaignSaves();
@@ -2925,6 +3185,7 @@ async function refreshCampaignSaves(mission) {
     if ($('mission-select').value !== mission) return;
     const autosave = summaries.find(save => save.key === `auto:${mission}`);
     $('campaign-resume').hidden = !autosave;
+    $('resume-time').textContent = autosave ? `Autosaved ${new Date(autosave.savedAt).toLocaleString()}` : '';
     $('campaign-resume').title = autosave ? `Resume ${autosave.title}` : '';
     $('campaign-resume').onclick = () => location.replace(campaignAddress(mission, autosave.key));
     const container = $('campaign-saves');
@@ -2954,7 +3215,7 @@ async function refreshCampaignSaves(mission) {
       };
       row.append(label, resume, backup, remove); container.append(row);
     }
-    window.lucide?.createIcons();
+    renderIcons(container);
   } catch (error) { $('mission-size').textContent = `Saved games unavailable: ${error.message}`; }
 }
 function validateMissionManifest(manifest, missionId, variant = '') {
@@ -2971,16 +3232,12 @@ function campaignFailure(error, recoveryKey = null) {
   console.error('[campaign]', error);
   $('overlay').style.display = 'grid';
   $('controls').style.display = 'none';
-  $('load-actions').hidden = false;
-  $('load-cancel').hidden = true;
-  $('load-retry').hidden = false;
-  $('load-return').hidden = false;
   $('mission-briefing').hidden = true;
   $('load-fresh').hidden = !campaignSupportedMissionIds.includes($('mission-select').value);
   const backup = $('load-export-save');
   backup.hidden = !recoveryKey;
   backup.onclick = recoveryKey ? () => exportCampaignSave(recoveryKey, backup, $('msg')) : null;
-  setMsg(error.name === 'AbortError' ? 'Mission loading cancelled.' : recoveryKey
+  loading.fail(error, error.name === 'AbortError' ? 'Mission loading cancelled.' : recoveryKey
     ? `Could not restore saved game: ${error.message} Your save was kept.`
     : `Mission unavailable: ${error.message}`);
 }
@@ -2991,6 +3248,17 @@ $('load-retry').onclick = () => location.reload();
 $('load-cancel').onclick = () => campaignDownload?.abort();
 $('mode-sandbox').onclick = () => selectGameMode(false);
 $('mode-campaign').onclick = () => selectGameMode(true);
+$('mode-multiplayer').onclick = () => { if (!$('mode-sandbox').disabled) selectGameMode(false, true); };
+$('play-modes').addEventListener('keydown', event => {
+  const tabs = [...event.currentTarget.querySelectorAll('button:enabled')];
+  const index = tabs.indexOf(event.target);
+  const next = { ArrowLeft: index + tabs.length - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const tab = tabs[next % tabs.length];
+  tab.click();
+  tab.focus();
+});
 $('mission-select').onchange = loadSelectedMission;
 $('campaign-edition').onchange = loadSelectedMission;
 $('campaign-tutorial-choice').onclick = () => {
@@ -3001,6 +3269,8 @@ $('campaign-tutorial-choice').onclick = () => {
   $('campaign-start').click();
 };
 $('campaign-start').onclick = async () => {
+  $('controls').style.display = 'none';
+  loading.stage(0, 'Checking mission files…');
   $('campaign-start').disabled = true;
   $('campaign-tutorial-choice').disabled = true;
   $('mission-select').disabled = true;
@@ -3111,16 +3381,32 @@ if (campaignSupportedMissionIds.includes(selectedMission)) {
 } else {
   selectGameMode(false);
 }
-if (window.lucide) window.lucide.createIcons();
+renderIcons(document);
+
+function sandboxFailure(error) {
+  console.error('Game startup failed', error);
+  $('overlay').style.display = 'grid';
+  $('load-return').onclick = () => location.replace(location.pathname + '?campaign=0');
+  $('load-return').textContent = 'Back to setup';
+  $('load-retry').textContent = 'Reload';
+  loading.fail(error, `Check the selected map and game files. ${error.message}`);
+}
 
 $('start-game').onclick = () => {
   $('controls').style.display = 'none';
   const file = mapSelect.value;
+  const slot = slotsBox._opps.findIndex(option => option.value !== 'none');
+  const setup = { file, slot, bot: slotsBox._opps[slot]?.value, player: slotsBox._you.value, spectate: $('spectate').checked };
+  const start = async session => {
+    await boot(session);
+    try { localStorage.setItem(setupKey, JSON.stringify(setup)); }
+    catch (error) { console.warn('Could not remember sandbox setup', error); }
+  };
   const starts = (MAPS.find((m) => m.file === file) || {}).starts || 2;
   // Bot vs Bot: two bots on two random start locations, watched as a spectator.
   if ($('spectate').checked) {
     const b1 = OPPONENTS[slotsBox._you.value];
-    const s2 = slotsBox._opps[0] && slotsBox._opps[0].value !== 'none' ? slotsBox._opps[0].value : DEFAULT_OPP;
+    const s2 = setup.bot || 'zzzk';
     const b2 = OPPONENTS[s2];
     const picks = pickStartSlots(2, starts);
     const slots = [{ slot: picks[0], race: b1.race }, { slot: picks[1], race: b2.race }];
@@ -3129,7 +3415,7 @@ $('start-game').onclick = () => {
     const session = { slots, mySlot: picks[0], mapFile: file, spectate: true,
                       bot:  { slot: picks[0], module: b1.module },
                       bot2: { slot: picks[1], module: b2.module } };
-    boot(session).catch((e) => { setMsg('Error: ' + e.message); console.error(e); });
+    start(session).catch(sandboxFailure);
     return;
   }
   // Randomise which start location each player gets (slot = start location = colour).
@@ -3144,11 +3430,12 @@ $('start-game').onclick = () => {
     session.bot = { slot: picks[1], module: o.module };
   }
   // No bot -> a single occupied slot -> the sim runs non-competitive (no auto win/lose).
-  boot(session).catch((e) => { setMsg('Error: ' + e.message); console.error(e); });
+  start(session).catch(sandboxFailure);
 };
 
 // Load any .scx/.scm from disk (read locally, never uploaded): You on slot 0, a computer
 // opponent on slot 1 if one is selected above.
+$('load-map').onclick = () => $('map-file').click();
 $('map-file').addEventListener('change', async (e) => {
   const f = e.target.files && e.target.files[0];
   if (!f) return;
@@ -3161,8 +3448,8 @@ $('map-file').addEventListener('change', async (e) => {
     const botSel = slotsBox._opps.find((s) => s.value !== 'none');
     if (botSel) { const o = OPPONENTS[botSel.value]; slots.push({ slot: 1, race: o.race }); session.bot = { slot: 1, module: o.module }; }
     $('controls').style.display = 'none';
-    boot(session).catch((err) => { setMsg('Error: ' + err.message); console.error(err); });
-  } catch (err) { setMsg('Error reading map: ' + err.message); console.error(err); }
+    boot(session).catch(sandboxFailure);
+  } catch (err) { $('lobby-hint').textContent = 'Error reading map: ' + err.message; console.error(err); }
 });
 
 // --- multiplayer: short-code setup and direct WebRTC gameplay -------------------
@@ -3204,20 +3491,28 @@ const resolveRace = (r) => (r === -1 ? [0, 1, 2][(Math.random() * 3) | 0] : r);
 const mpSay = (t, cls = '') => { mp.status.textContent = t; mp.status.className = cls; };
 const mpShow = (el, on) => { el.style.display = on ? 'block' : 'none'; };
 
-// Only list maps the site actually serves. Production ships just the one CC-licensed
-// map; a local checkout has the others too. Probing keeps the dropdown honest in both
-// (and picks up any licensed map added later) instead of advertising a 404. MAPS[0] is
-// the always-shipped default, so it's listed immediately and the rest fill in as their
-// HEAD requests confirm — the UI is never empty and never offers a map that isn't there.
-mapSelect.add(new Option(MAPS[0].name, MAPS[0].file));
 for (const sel of mp.r) fillRaces(sel);
 function probeMeleeMaps() {
   if (mapProbesStarted) return;
   mapProbesStarted = true;
-  Promise.all(MAPS.slice(1).map(async (m) => {
-    try { return (await fetch(m.file, { method: 'HEAD' })).ok ? m : null; } catch { return null; }
-  })).then((found) => {
-    for (const m of found) if (m) mapSelect.add(new Option(m.name, m.file));
+  MAPS.slice(1).forEach(async (m, i) => {
+    try {
+      const response = await fetch(m.file, { method: 'HEAD' });
+      if (response.status === 404 || response.status === 410) {
+        const option = mapSelect.options[i + 1];
+        option.text = `${m.name} (unavailable)`;
+        option.disabled = true;
+        if (mapSelect.value === m.file) {
+          mapSelect.value = MAP_LOCAL;
+          renderMapInfo();
+          buildSlots();
+          $('map-info').textContent += ` · ${m.name} unavailable`;
+        }
+      }
+    } catch (error) {
+      // Some sources allow downloads but reject HEAD. Leave the real download available.
+      mapSelect.options[i + 1].text = `${m.name} (unverified)`;
+    }
   });
 }
 if ($('mode-sandbox').getAttribute('aria-selected') === 'true') probeMeleeMaps();
@@ -3249,8 +3544,8 @@ function mpResetSteps() {
 }
 function mpSetRole(role) {
   if (mpRole) return false;                 // already committed
-  selectGameMode(false);
-  $('mode-campaign').disabled = true;
+  selectGameMode(false, true);
+  $('mode-sandbox').disabled = $('mode-campaign').disabled = true;
   for (const id of ['sandbox-start', 'map-row', 'map-info', 'slots', 'spectate-row', 'lobby-hint']) $(id).hidden = true;
   mpShow(mp.setup, false);
   const address = new URL(location.href);
@@ -3276,7 +3571,7 @@ function mpResetRole() {                    // let the user try again after a fa
   mpConnected = false; mpLocked = false;
   mpReadyFlags.fill(false); mpRaceRevisions.fill(0); mp.ready.checked = false;
   for (const select of mp.r) select.value = String(START_RACE);
-  $('mode-campaign').disabled = false;
+  $('mode-sandbox').disabled = $('mode-campaign').disabled = false;
   mp.inInvite.readOnly = false;
   mp.accept.style.display = '';
   mp.inviteHint.textContent = 'Game Code';
@@ -3287,7 +3582,7 @@ function mpResetRole() {                    // let the user try again after a fa
   mp.start.disabled = true;
   mpResetSteps();
   mpHideSteps();
-  selectGameMode(false);
+  selectGameMode(false, true);
   mpShow(mp.setup, true);
 }
 
@@ -3307,7 +3602,7 @@ const mpBoot = (slots, mySlot, playerSlots) => {
   for (const player of [...mpLink.links.keys()]) if (!mpMembers[player]) mpLink.remove(player);
   $('controls').style.display = 'none';
   boot({ slots, mySlot, playerSlots, pendingNetwork, link: mpLink, delay: MP_DELAY, isHost: mpRole === 'host', mapFile: mpMap, prepared: mpPrepared })
-    .catch((err) => { setMsg('Error: ' + err.message); console.error(err); });
+    .catch(sandboxFailure);
 };
 
 const mpRaceName = (r) => (RACES.find((x) => x.v === r) || RACES[0]).n;
@@ -3765,8 +4060,10 @@ async function mpAcceptInvite(code) {
   // Same terrain, verified by content — not by filename.
   mpMap = info.map || MAP_LOCAL;
   if (!MAPS.some(map => map.file === mpMap)) throw new Error('The host selected an unsupported map.');
-  mapSelect.value = mpMap;
-  mapSelect.disabled = true;              // the host picks the map
+  // The lobby uses mpMap. Leave the hidden solo setup intact when joining.
+  if ([...mapSelect.options].some(option => option.value === mpMap && option.disabled))
+    throw new Error('The host selected an unavailable map.');
+  mapSelect.disabled = true;
   if (!/^[a-f0-9]{14}$/.test(info.hash)) throw new Error('Invalid host map fingerprint.');
   mpExpectedMapHash = info.hash;
   mpCapacity = MAPS.find(map => map.file === mpMap).starts;

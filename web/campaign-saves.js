@@ -78,7 +78,7 @@ function finished(transaction) {
   });
 }
 
-export async function writeCampaignSave(key, value) {
+export async function writeCampaignSave(key, value, expectedSavedAt) {
   if (!validKey(key)) throw new Error('Invalid saved game slot.');
   validateCampaignSave(value);
   if (key.startsWith('auto:') && key !== `auto:${value.mission}`) throw new Error('Autosave mission mismatch.');
@@ -90,7 +90,10 @@ export async function writeCampaignSave(key, value) {
   let writeError = null;
   existing.onsuccess = () => {
     try {
-      if (existing.result?.savedAt > value.savedAt) return;
+      // The slot can change in another tab while the confirmation prompt is open.
+      if (expectedSavedAt !== undefined && (existing.result?.savedAt ?? null) !== expectedSavedAt)
+        throw new Error('This slot changed. Check the current save before trying again.');
+      if (existing.result?.savedAt > value.savedAt) throw new Error('A newer save already exists. It was kept.');
       transaction.objectStore('games').put(value, key);
       summaries.put({ key, version: value.version, mission: value.mission, ...(value.variant ? { variant: value.variant } : {}), title: value.title, savedAt: value.savedAt, frame: value.frame, engineHash: value.engineHash }, key);
     } catch (error) { writeError = error; transaction.abort(); }

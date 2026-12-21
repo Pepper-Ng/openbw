@@ -1,10 +1,13 @@
 export const shortcuts = await import('./hotkeys.js' + new URL(import.meta.url).search);
+const { classicHudActive, classicHudMetrics } = await import('./classic-hud.js' + new URL(import.meta.url).search);
 export const UI_OPTIONS_KEY = 'openbw-interface-v1';
 export const DEFAULT_UI_OPTIONS = Object.freeze({
   input: 'auto', commands: 'auto', layout: 'adaptive', buildings: 'auto',
   unavailable: 'auto', scale: 100, objectives: 'collapsed', pause: 'auto',
-  sound: 'menu', minimap: 100,
+  sound: 'menu', fullscreen: 'menu', minimap: 100, appearance: 'standard',
+  volume: 100, effects: 100, narration: 100,
   placement: 'camera', groundTap: 'move',
+  hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
   hotkeys: Object.freeze({ profile: 'classic', bindings: Object.freeze({}) }),
 });
 
@@ -17,8 +20,13 @@ const choices = {
   objectives: ['expanded', 'collapsed', 'menu'],
   pause: ['auto', 'pinned', 'menu'],
   sound: ['pinned', 'menu'],
+  fullscreen: ['pinned', 'menu'],
+  appearance: ['standard', 'contrast'],
   placement: ['outline', 'camera'],
   groundTap: ['move', 'attack-move'],
+  hud: ['compact', 'classic'],
+  portraits: ['static', 'archive', 'radio'],
+  briefingPortraits: ['auto', 'archive', 'static'],
 };
 
 export function validateUIOptions(value) {
@@ -30,10 +38,11 @@ export function validateUIOptions(value) {
       result[key] = value[key];
     }
   }
-  for (const [key, minimum, maximum] of [['scale', 75, 150], ['minimap', 50, 200]]) {
+  for (const [key, minimum, maximum] of [['scale', 75, 150], ['minimap', 50, 200],
+    ['volume', 0, 100], ['effects', 0, 100], ['narration', 0, 100]]) {
     if (value[key] !== undefined) {
       if (!Number.isInteger(value[key]) || value[key] < minimum || value[key] > maximum)
-        throw new Error(`${key === 'scale' ? 'Interface' : 'Minimap'} scale must be between ${minimum}% and ${maximum}%.`);
+        throw new Error(`${key} must be between ${minimum}% and ${maximum}%.`);
       result[key] = value[key];
     }
   }
@@ -41,12 +50,15 @@ export function validateUIOptions(value) {
   return result;
 }
 
-export function resolveUIOptions(value, coarse) {
+export function resolveUIOptions(value, coarse, width = 0, height = 0) {
   const options = validateUIOptions(value);
+  const classic = classicHudActive(options, coarse, width, height);
   return {
     ...options,
-    commands: options.commands === 'auto' ? (coarse ? 'contextual' : 'full') : options.commands,
-    buildings: options.buildings === 'auto' ? (coarse ? 'strip' : 'split') : options.buildings,
+    classic,
+    layout: classic ? 'grid' : options.layout,
+    commands: classic ? 'full' : options.commands === 'auto' ? (coarse ? 'contextual' : 'full') : options.commands,
+    buildings: classic ? 'split' : options.buildings === 'auto' ? (coarse ? 'strip' : 'split') : options.buildings,
     unavailable: options.unavailable === 'auto' ? (coarse ? 'hide' : 'show') : options.unavailable,
     pause: options.pause === 'auto' ? 'pinned' : options.pause,
   };
@@ -92,7 +104,7 @@ export function minimapSize(options, coarse, width, height) {
 export function createGameMenu(onShow = () => {}) {
   const $ = id => document.getElementById(id);
   const panel = $('settings'), opener = $('settingsbtn'), content = $('settings-content');
-  const titles = { root: 'Game menu', objectives: 'Objectives', save: 'Save game', controls: 'Controls', gestures: 'Touch controls', more: 'More settings' };
+  const titles = { root: 'Game menu', objectives: 'Objectives', save: 'Save game', controls: 'Controls', gestures: 'Touch controls', more: 'Game settings' };
   let page = 'root';
   const close = (restoreFocus = false) => {
     panel.style.display = 'none';
@@ -177,7 +189,9 @@ export function createInterfaceOptions() {
     getLive: () => hooks.shortcuts?.() || { rows: [], visible: [] },
   });
 
-  const resolved = () => resolveUIOptions(current, media.matches);
+  // Pointer movement and rendering read the resolved preferences many times per frame.
+  let activeOptions;
+  const resolved = () => activeOptions;
   let resourceLayout = '';
   const refreshHUD = () => {
     const timer = $('mission-countdown');
@@ -197,17 +211,40 @@ export function createInterfaceOptions() {
     const room = hasTimer ? innerWidth / 2 - timerWidth / 2 - right - 8 : innerWidth - edge - right - 8;
     document.body.style.setProperty('--resources-room', `${Math.max(60, room)}px`);
     document.body.style.setProperty('--resources-bottom', `${$('resources').getBoundingClientRect().bottom + 8}px`);
+    document.body.style.setProperty('--toolbar-bottom', `${$('topbar').getBoundingClientRect().bottom + 6}px`);
   };
   const apply = () => {
-    const options = resolved();
+    activeOptions = resolveUIOptions(current, media.matches, innerWidth, innerHeight);
+    const options = activeOptions;
     const body = document.body;
     body.dataset.commands = options.commands;
     body.dataset.commandLayout = options.layout;
     body.dataset.buildings = options.buildings;
     body.dataset.objectives = options.objectives;
     body.dataset.pause = options.pause;
+    body.dataset.appearance = options.appearance;
+    $('resolved-input').textContent = current.input === 'auto'
+      ? `Automatic follows your input. Primary device: ${media.matches ? 'touch' : 'mouse and keyboard'}.`
+      : `Using ${current.input === 'touch' ? 'touch' : 'mouse and keyboard'} controls.`;
+    $('resolved-actions').textContent = options.classic
+      ? 'Classic controls the layout below. Switch to Compact on the HUD tab to edit it.'
+      : `${options.commands === 'full' ? 'Full actions' : 'Contextual essentials'} · ${options.buildings === 'strip' ? 'Building strip' : 'Separate building grids'}`;
+    body.classList.toggle('classic-hud', options.classic);
+    const classic = classicHudMetrics(current, innerHeight);
+    body.style.setProperty('--classic-height', `${classic.height}px`);
+    body.style.setProperty('--classic-scale', classic.scale);
+    $('classic-console').hidden = !options.classic;
+    for (const key of ['commands', 'layout', 'buildings'])
+      form.querySelector(`[data-preference="${key}"]`).disabled = options.classic;
+    $('portrait-option').hidden = !options.classic;
+    $('portrait-status').hidden = options.briefingPortraits === 'static' && (!options.classic || options.portraits !== 'archive');
+    $('classic-hud-hint').textContent = current.hud !== 'classic' ? ''
+      : options.classic ? 'Classic uses a 3x3 command card and separate Basic/Advanced build menus. Animated portraits respond to selections and orders.'
+        : 'Classic is saved for desktop viewports of at least 960 x 640. The compact HUD remains active on smaller or touch screens.';
     const soundDock = options.sound === 'pinned' ? $('topbar') : $('sound-dock');
     if ($('mute').parentElement !== soundDock) soundDock.append($('mute'));
+    const fullDock = options.fullscreen === 'pinned' ? $('topbar') : $('fullscreen-dock');
+    if ($('opt-fullscreen').parentElement !== fullDock) fullDock.append($('opt-fullscreen'));
     const objectivesDock = options.objectives === 'menu' ? $('settings-objectives') : $('hud-objectives-dock');
     if ($('mission-objectives').parentElement !== objectivesDock) objectivesDock.append($('mission-objectives'));
     $('settings-objectives').hidden = !missionActive || options.objectives !== 'menu';
@@ -223,11 +260,15 @@ export function createInterfaceOptions() {
     }
     for (const listener of listeners) listener(options);
   };
+  const updateOutputs = () => {
+    for (const range of form.querySelectorAll('input[type="range"][data-preference]')) {
+      range.previousElementSibling.querySelector('output').value = `${range.value}%`;
+    }
+  };
   const populate = () => {
     for (const control of form.querySelectorAll('[data-preference]'))
       control.value = current[control.dataset.preference];
-    $('ui-scale-value').value = `${current.scale}%`;
-    $('minimap-scale-value').value = `${current.minimap}%`;
+    updateOutputs();
     editor.render();
   };
   const close = () => {
@@ -237,7 +278,7 @@ export function createInterfaceOptions() {
     dialog.close();
     hooks.close?.();
     const visible = element => element?.getClientRects().length && element.matches('button, a, input, select, textarea, [tabindex]');
-    const target = [previousFocus, $('settingsbtn'), $('start-menu-toggle'),
+    const target = [previousFocus, $('settingsbtn'),
       document.querySelector('#start-navigation [data-options-open]')].find(visible);
     target?.focus();
   };
@@ -247,24 +288,11 @@ export function createInterfaceOptions() {
     if (compact.matches && dialog.dataset.page === 'hotkeys') $('tab-controls').click();
     populate();
     previousFocus = document.activeElement;
-    $('start-navigation').classList.remove('is-open');
-    $('start-menu-toggle').setAttribute('aria-expanded', 'false');
     hooks.open?.();
     dialog.showModal();
   };
   for (const button of document.querySelectorAll('[data-options-open]')) {
     button.addEventListener('click', event => { event.stopPropagation(); open(); });
-  }
-  $('start-menu-toggle').onclick = () => {
-    const expanded = $('start-navigation').classList.toggle('is-open');
-    $('start-menu-toggle').setAttribute('aria-expanded', String(expanded));
-  };
-  for (const button of document.querySelectorAll('[data-start-mode]')) {
-    button.onclick = () => {
-      $(`mode-${button.dataset.startMode}`).click();
-      $('start-navigation').classList.remove('is-open');
-      $('start-menu-toggle').setAttribute('aria-expanded', 'false');
-    };
   }
   for (const button of dialog.querySelectorAll('[data-options-tab]')) {
     button.onclick = () => {
@@ -308,8 +336,12 @@ export function createInterfaceOptions() {
     current = validateUIOptions({
       ...current, [control.dataset.preference]: control.type === 'range' ? Number(control.value) : control.value,
     });
-    $('ui-scale-value').value = `${current.scale}%`;
-    $('minimap-scale-value').value = `${current.minimap}%`;
+    updateOutputs();
+    if (control.closest('#options-audio')) {
+      activeOptions = { ...activeOptions, [control.dataset.preference]: Number(control.value) };
+      hooks.volume?.();
+      return;
+    }
     apply();
     editor.render();
   });
@@ -322,18 +354,26 @@ export function createInterfaceOptions() {
   }
   $('options-reset').onclick = () => {
     editor.cancelCapture();
-    current = validateUIOptions({});
+    const tab = dialog.querySelector('[role="tabpanel"]:not([hidden])');
+    if (tab.id === 'options-hotkeys') current.hotkeys = shortcuts.validateHotkeys();
+    for (const control of tab.querySelectorAll('[data-preference]')) {
+      const key = control.dataset.preference;
+      current[key] = DEFAULT_UI_OPTIONS[key];
+    }
     populate();
     apply();
   };
   $('options-cancel').onclick = close;
-  $('options-close').onclick = close;
-  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  const dismiss = () => {
+    if (JSON.stringify(current) === JSON.stringify(saved) || confirm('Discard changes to your options?')) close();
+  };
+  $('options-close').onclick = dismiss;
+  dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
   window.addEventListener('keydown', event => {
     if (!dialog.open || event.code !== 'Escape') return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    close();
+    dismiss();
   }, { capture: true });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -362,7 +402,7 @@ export function createInterfaceOptions() {
     get preferences() { return { ...current }; },
     get resolved() { return resolved(); },
     get open() { return dialog.open; },
-    get minimapSize() { return minimapSize(current, media.matches, innerWidth, innerHeight); },
+    get minimapSize() { return resolved().classic ? classicHudMetrics(current, innerHeight).minimap : minimapSize(current, media.matches, innerWidth, innerHeight); },
     show(tab) { open(); if (tab) $(`tab-${tab}`).click(); },
     setMissionActive(active) { missionActive = active; apply(); },
     refreshHUD,
