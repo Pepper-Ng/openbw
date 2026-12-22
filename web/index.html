@@ -629,6 +629,7 @@
     background: transparent; color: #b7cbd4; min-height: 44px; }
   .options-tabs button[aria-selected="true"] { background: #214456; color: #bdefff; }
   .options-panels { min-width: 0; padding: 18px 22px; }
+  .option-column { display: contents; }
   .options-panels h3 { margin: 0 0 14px; color: #f0f9ff; }
   .options-panels label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 48%);
     align-items: center; gap: 12px; margin: 14px 0; }
@@ -1436,8 +1437,6 @@
       <div class="options-panels">
         <section id="options-controls" role="tabpanel" aria-labelledby="tab-controls">
           <h3>Input method</h3>
-          <label>Controls<select data-preference="input"><option value="auto">Automatic</option><option value="touch">Touch</option><option value="mouse">Mouse &amp; keyboard</option></select></label>
-          <p id="resolved-input"></p>
           <div class="touch-options">
             <label>Damaged friendly target with SCV<select data-preference="scvTap">
               <option value="repair">Repair first</option><option value="enter">Enter if possible</option><option value="select">Select, don't repair</option>
@@ -1466,7 +1465,7 @@
               <p>Builder selects the idle worker nearest the center of the view. Each placement needs confirmation.</p>
             </details>
             <label>Worker shortcut<select data-preference="workerAction"><option value="attack">Attack</option><option value="repair">Repair</option><option value="gather">Gather</option><option value="move">Move</option></select></label>
-            <p>Replaces Attack on the contextual worker card. Other orders stay under More.</p>
+            <p>Other worker orders are under More on the contextual card.</p>
             <details class="option-section"><summary>Touch gestures &amp; device</summary>
               <label>Hold command for details<select data-preference="holdDetails"><option value="on">On</option><option value="off">Off</option></select></label>
               <label>Vibrate on confirmation<select data-preference="haptics"><option value="off">Off</option><option value="on">On if available</option></select></label>
@@ -1474,6 +1473,9 @@
               <p id="device-status" role="status"></p>
             </details>
           </div>
+          <div class="option-column">
+          <label>Controls<select data-preference="input"><option value="auto">Automatic</option><option value="touch">Touch</option><option value="mouse">Mouse &amp; keyboard</option></select></label>
+          <p id="resolved-input"></p>
           <details class="option-section"><summary>Camera &amp; scrolling</summary>
             <label>Edge speed<select data-preference="edgeSpeed"><option value="0">Off</option><option value="8">Slow</option><option value="16">Normal</option><option value="24">Fast</option><option value="32">Very fast</option></select></label>
             <label>Captured mouse sensitivity<select data-preference="sensitivity"><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option><option value="200">200%</option></select></label>
@@ -1485,6 +1487,7 @@
           <label>Touch building placement<select data-preference="placement"><option value="camera">Pan map</option><option value="outline">Move outline</option></select></label>
           <p>Both modes use Confirm / Cancel and allow two-finger panning and zoom. In camera-drag mode, tap to position the preview, then drag the map beneath it. Tap again to reposition the preview.</p>
           <button type="button" id="options-keyboard" class="settings-secondary"><i data-lucide="keyboard"></i>Keyboard shortcuts…</button>
+          </div>
         </section>
         <section id="options-actions" role="tabpanel" aria-labelledby="tab-actions" hidden>
           <h3>Action buttons</h3>
@@ -1505,6 +1508,7 @@
             <label>Portrait construction<select data-preference="buildDock"><option value="beside">Beside minimap</option><option value="above">Wide palette above</option></select></label>
             <label>Building labels<select data-preference="buildLabels"><option value="auto">Follow commands</option><option value="names">Names and costs</option><option value="icons">Icons and costs</option></select></label>
           </div>
+          <div class="option-column">
           <div class="options-presets" aria-label="Compact HUD presets"><button type="button" data-preset="minimal">Minimal</button><button type="button" data-preset="compact">Compact</button><button type="button" data-preset="expanded">Expanded</button></div>
           <label>Command content<select data-preference="labels"><option value="both">Icons and text</option><option value="icons">Icons only</option><option value="text">Text only</option><option value="adaptive">Label unfamiliar actions</option></select></label>
           <label>Command scale<select data-preference="commandScale"><option value="90">90%</option><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option></select></label>
@@ -1516,14 +1520,16 @@
           <label>Building choices<select data-preference="buildings"><option value="auto">Automatic layout default</option><option value="strip">Combined bottom strip</option><option value="split">Basic / Advanced grids</option></select></label>
           <label>Locked units/buildings<select data-preference="unavailable"><option value="auto">Automatic layout default</option><option value="hide">Hide</option><option value="show">Show disabled</option></select></label>
           <p>On touch screens, Adaptive with Contextual essentials uses stable worker and combat slots. More holds secondary actions; construction keeps its own layout. Full actions and the three-column grid retain the complete card.</p>
+          </div>
         </section>
         <section id="options-hud" role="tabpanel" aria-labelledby="tab-hud" hidden>
           <h3>Size and visibility</h3>
+          <div class="option-column">
           <div class="touch-options" id="touch-hud-options">
             <label>Landscape HUD<select data-preference="touchHud"><option value="compact">Compact</option><option value="classic">Classic Touch</option></select></label>
             <p id="touch-console-hint"></p>
             <div id="touch-console-options" hidden>
-              <label>Command buttons<select data-preference="consoleButtons"><option value="icons">Classic icons</option><option value="actions">Use Actions labels</option></select></label>
+              <label>Command buttons<select data-preference="consoleButtons"><option value="icons">Classic icons</option><option value="actions">Actions labels</option></select></label>
               <label>Unit portraits<select data-preference="touchPortrait"><option value="hidden">Hidden</option><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars</option></select></label>
               <label>Console height<select data-preference="consoleHeight"><option value="low">Low</option><option value="balanced">Balanced</option><option value="large">Large</option></select></label>
               <label>Show console<select data-preference="consoleVisibility"><option value="always">Always</option><option value="selected">With selection</option></select></label>
@@ -1536,7 +1542,7 @@
           </div>
           <label>Desktop HUD<select data-preference="hud"><option value="compact">Compact (default)</option><option value="classic">Classic console</option></select></label>
           <label id="portrait-option" hidden>Unit portraits<select data-preference="portraits"><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars (preview)</option></select></label>
-          <label>Briefing portraits<select data-preference="briefingPortraits"><option value="auto">Automatic (respect reduced motion)</option><option value="archive">Animated from game files</option><option value="static">Static icons</option></select></label>
+          <label>Briefing portraits<select data-preference="briefingPortraits" aria-description="Automatic uses static portraits when your device requests reduced motion."><option value="auto">Auto (system motion)</option><option value="archive">Animated from game files</option><option value="static">Static icons</option></select></label>
           <p id="portrait-status" role="status"></p>
           <p id="classic-hud-hint"></p><p id="classic-art-status" role="status"></p>
           <details class="option-section"><summary>Selection &amp; accessibility</summary>
@@ -1567,18 +1573,21 @@
             <button id="preferences-export" type="button">Export options &amp; shortcuts</button>
             <label>Import options<input id="preferences-import" type="file" accept=".json,application/json"></label>
           </details>
-          <label>UI size <output id="ui-scale-value">100%</output></label>
-          <input type="range" min="75" max="150" step="1" value="100" data-preference="scale" aria-label="UI size">
+          </div>
+          <div class="option-column">
+          <label for="ui-scale">UI size <output id="ui-scale-value">100%</output></label>
+          <input id="ui-scale" type="range" min="75" max="150" step="1" value="100" data-preference="scale" aria-label="UI size">
           <div class="options-presets"><button type="button" data-scale="75">Small</button><button type="button" data-scale="100">Medium</button><button type="button" data-scale="125">Large</button></div>
-          <label>Minimap size <output id="minimap-scale-value">100%</output></label>
-          <input type="range" min="50" max="200" step="1" value="100" data-preference="minimap" aria-label="Minimap size">
+          <label for="minimap-scale">Minimap size <output id="minimap-scale-value">100%</output></label>
+          <input id="minimap-scale" type="range" min="50" max="200" step="1" value="100" data-preference="minimap" aria-label="Minimap size">
           <label>Objectives location<select data-preference="objectives"><option value="collapsed">Right, collapsed</option><option value="expanded">Right, expanded</option><option value="menu">Game menu only</option></select></label>
           <div class="touch-options"><label>On-screen objectives<select data-preference="objectiveButton"><option value="right">Right-side tab</option><option value="toolbar">Toolbar icon</option></select></label></div>
           <label>Pause button<select data-preference="pause"><option value="auto">Default (on screen)</option><option value="pinned">Pinned on screen</option><option value="menu">In game menu</option></select></label>
           <label>Sound button<select data-preference="sound"><option value="menu">In game menu</option><option value="pinned">Pinned on screen</option></select></label>
           <label>Fullscreen button<select data-preference="fullscreen"><option value="menu">In game menu</option><option value="pinned">Pinned on screen</option></select></label>
-          <p>UI size scales action buttons and gently scales resources. The minimap has its own size and stays independent of world zoom. Sizes adapt to available space. Mission timers and counters remain visible.</p>
+          <p>UI size adjusts buttons and resources. Minimap size is independent of game zoom.</p>
           <div id="options-preview" aria-label="Button size preview"><span><i data-lucide="swords"></i>Attack</span><span><i data-lucide="hammer"></i>Build</span></div>
+          </div>
         </section>
         <section id="options-audio" role="tabpanel" aria-labelledby="tab-audio" hidden>
           <h3>Volume</h3>

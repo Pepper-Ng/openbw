@@ -266,6 +266,67 @@ class BrowserUI(unittest.TestCase):
         page.click("#options-cancel")
         expect(radio).to_be_visible()
 
+    def test_touch_toolbar_scale(self):
+        page = self.open_page(844, 390, True)
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        for scale, face in [(100, 33), (75, 28), (125, 41.25), (150, 44)]:
+            with self.subTest(scale=scale):
+                if scale != 100:
+                    page.tap("#settingsbtn")
+                    page.tap("#settings [data-options-open]")
+                    page.tap("#tab-hud")
+                    page.locator('[data-preference="scale"]').evaluate("""(el, value) => {
+                        el.value = value;
+                        el.dispatchEvent(new Event('input', {bubbles: true}));
+                    }""", scale)
+                    page.tap("#options-apply")
+                self.assert_touch_targets(page, "#topbar button")
+                sizes = page.locator("#pausebtn,#settingsbtn,#touch-tools").evaluate_all("""buttons => buttons.map(b => {
+                    const face = getComputedStyle(b, '::before');
+                    return parseFloat(face.width) + 2 * parseFloat(face.borderLeftWidth);
+                })""")
+                for width in sizes:
+                    self.assertAlmostEqual(width, face, delta=0.5)
+                page.tap("#pausebtn", position={"x": 2, "y": 22})
+                expect(page.locator("#pausebtn")).to_have_attribute("aria-label", "Resume")
+                page.tap("#pausebtn")
+                page.tap("#touch-tools")
+                expect(page.locator("#quick-panel")).to_be_visible()
+                page.touchscreen.tap(422, 270)
+                expect(page.locator("#quick-panel")).to_be_hidden()
+
+    @unittest.skipUnless(os.getenv("OPENBW_ENGINE", "chromium") == "chromium", "Requires safe-area emulation via CDP")
+    def test_classic_touch_home_indicator(self):
+        page = self.open_page(844, 390, True, touchHud="classic")
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 47, "right": 47, "bottom": 21}})
+        page.tap("#mode-sandbox")
+        page.tap("#practice-options summary")
+        page.select_option("#solo-position", index=1)
+        page.tap("#practice-resources")
+        page.tap("#start-game")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>5")
+        frame = page.locator("#classic-frame")
+        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().bottom"), 390)
+        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().width"), 750)
+        self.assertGreater(page.locator("#screen").evaluate("el => el.clientHeight"), 289)
+        page.touchscreen.tap(422, 152)
+        page.wait_for_selector('#card [aria-label="SCV"]')
+        self.assertLessEqual(page.locator("#wires canvas").evaluate("el => el.getBoundingClientRect().bottom"), 369)
+        page.tap('#card [aria-label="SCV"]')
+        queued = page.locator("#status .q").first
+        expect(queued).to_be_visible()
+        self.assertLessEqual(queued.evaluate("el => el.getBoundingClientRect().bottom"), 369)
+        queued.tap()
+        expect(queued).to_be_hidden()
+        page.tap("#touch-tools")
+        page.tap("#quick-hide")
+        expect(page.locator("#screen")).to_have_attribute("height", "390")
+        page.tap("#restore-hud")
+        expect(frame).to_be_visible()
+        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().bottom"), 390)
+
     def test_classic_touch_opt_in(self):
         page = self.open_page(640, 360, True)
         page.tap("#start-navigation button")
@@ -343,6 +404,11 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator("#classic-radio")).to_be_visible()
         self.assertEqual(page.locator("#card button").evaluate_all("els => els.map(el => el.ariaLabel)"),
                          ["Move", "Stop", "Attack", "Hold", "Patrol", "Stim Pack"])
+        stop = page.locator('#card .cmd.active[aria-label="Stop"]')
+        expect(stop).to_be_visible()
+        self.assertTrue(stop.evaluate("""button => getComputedStyle(button).boxShadow === 'none' &&
+            getComputedStyle(button, '::before').boxShadow === 'none' &&
+            getComputedStyle(button.querySelector('.ico')).filter !== 'none'"""))
         tiles = page.locator("#wires canvas")
         expect(tiles).to_have_count(5)
         self.assert_touch_targets(page, "#card button,#classic-minimap,#wires canvas,#mission-objectives summary")
@@ -408,6 +474,44 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator("#classic-page")).to_have_text("")
         page.tap('#card [aria-label="Cancel"]')
         expect(page.locator('#card [aria-label="Advanced"]')).to_be_visible()
+
+    def test_landscape_options(self):
+        page = self.open_page(568, 320, True)
+        page.tap("#start-navigation button")
+        dialog = page.locator("#interface-options")
+        panels = dialog.locator(".options-panels")
+        for width, height in [(480, 320), (568, 320), (640, 360), (844, 390), (1024, 600), (1024, 768)]:
+            with self.subTest(width=width, height=height):
+                page.set_viewport_size({"width": width, "height": height})
+                for tab in ("controls", "actions", "hud", "audio"):
+                    page.tap("#tab-" + tab)
+                    self.assertEqual(dialog.evaluate("el => [el.offsetWidth, el.offsetHeight]"), [width, height])
+                    self.assertGreaterEqual(panels.evaluate("el => el.clientHeight"), height - 48)
+                    self.assert_touch_targets(page, ".options-tabs button,.options-footer button,#options-close")
+                    self.assertTrue(panels.evaluate("el => el.scrollWidth <= el.clientWidth"))
+                    if tab == "audio":
+                        self.assertTrue(panels.evaluate("el => el.scrollHeight <= el.clientHeight"))
+                    elif width >= 568:
+                        columns = page.locator(f"#options-{tab} > :is(.touch-options,.option-column)")
+                        self.assertTrue(columns.evaluate_all("""els => {
+                          const [left, right] = els.map(el => el.getBoundingClientRect());
+                          return left.width > 0 && right.width > 0 && left.right < right.left &&
+                                 Math.abs(left.top - right.top) < 1;
+                        }"""))
+        page.tap("#tab-hud")
+        page.tap('[data-setting="touchHud"] [data-choice="classic"]')
+        page.locator("#options-hud .option-section summary").first.tap()
+        page.select_option('[data-preference="selectionScale"]', "150")
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.tap("#touch-back")
+        page.tap("#tab-hud")
+        expect(page.locator('[data-preference="selectionScale"]')).to_have_value("150")
+        page.set_viewport_size({"width": 844, "height": 390})
+        page.tap("#options-reset")
+        expect(page.locator("#touch-console-options")).to_be_hidden()
+        expect(page.locator('[data-preference="selectionScale"]')).to_have_value("100")
+        page.tap("#options-cancel")
+        expect(dialog).to_be_hidden()
 
     def test_touch_and_preferences(self):
         page = self.open_page(390, 844, True)

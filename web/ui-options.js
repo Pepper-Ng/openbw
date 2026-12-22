@@ -299,7 +299,7 @@ export function createInterfaceOptions() {
     $('menu-log').hidden = !media.matches || !missionActive;
     $('quick-log').hidden = !missionActive;
     $('scv-help').textContent = {
-      repair: 'Tap to repair. Hold to enter a damaged bunker or transport if space is available.',
+      repair: 'Tap to repair. Hold to board if there’s room.',
       enter: 'Tap to board if possible, otherwise repair. Hold to repair instead.',
       select: 'Tap to select your damaged unit. Hold to repair or use the Repair command.',
     }[options.scvTap];
@@ -353,7 +353,7 @@ export function createInterfaceOptions() {
     touchMenus.sync(options);
     body.style.setProperty('--ui-scale', options.scale / 100);
     const size = actionButtonSize(options, media.matches, innerWidth, innerHeight);
-    $('touch-size-hint').textContent = `Current target: ${size} px. UI size and command scale adjust both orientations. Minimum 44 px.`;
+    $('touch-size-hint').textContent = `Target: ${size} px (minimum 44). UI size and command scale affect both orientations.`;
     body.style.setProperty('--action-size', `${size}px`);
     body.style.setProperty('--action-icon', `${Math.round(size * .55)}px`);
     refreshHUD();

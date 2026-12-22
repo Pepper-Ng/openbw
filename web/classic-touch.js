@@ -2,7 +2,7 @@
 const gap = 4, minTrim = 20, minCell = 44;
 const gridSize = (count, cell) => count * cell + (count - 1) * gap;
 
-export function touchConsoleLayout(width, height, options, size, requestedMap, headroom) {
+export function touchConsoleLayout(width, height, options, size, requestedMap, headroom, bottomInset = 0) {
   const extra = {low: -8, balanced: 0, large: 10}[options.consoleHeight];
   const room = Math.max(0, height - headroom);
   const rows = room >= gridSize(3, minCell) + minTrim ? 3 : 2;
@@ -13,7 +13,11 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
   const trim = Math.max(minTrim, Math.min(32, room - commands.height));
   const left = map + 16, right = commands.width + 16;
   const space = width - left - right;
-  const bridge = Math.max(81, Math.min(118, Math.round(86 + extra + (size - 48) * .5)));
+  // The art reaches the bottom edge. Only the center row sits over the home indicator.
+  const infoBottom = Math.max(5, bottomInset);
+  const infoTrim = 12, heading = 20;
+  const bridge = Math.max(infoBottom + infoTrim + heading + minCell,
+    Math.min(118, Math.round(86 + extra + (size - 48) * .5)));
   const portraitWidth = options.touchPortrait !== 'hidden' && space >= 180
     ? Math.min(92, Math.round(bridge * .86), space - 112) : 0;
   const reflected = options.mirrored;
@@ -23,7 +27,8 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
     map, cell, rows, trim, bridge, left, right, portraitWidth, reflected,
     minimap: {x: place(6, map), width: map, height: map},
     commands: {...commands, x: place(width - 7 - commands.width, commands.width)},
-    info: {x: place(left + 5, space - portraitWidth - 10), width: space - portraitWidth - 10, height: bridge - 17},
+    info: {x: place(left + 5, space - portraitWidth - 10), width: space - portraitWidth - 10,
+      bottom: infoBottom, height: bridge - infoTrim - infoBottom},
     portrait: {x: place(width - right - portraitWidth + 6, portraitWidth - 12),
       width: Math.max(0, portraitWidth - 12), height: Math.max(0, Math.round((portraitWidth - 12) * 56 / 60))},
   };
@@ -91,7 +96,8 @@ export function createTouchConsole(root, art, source, clip, options) {
     const onScreen = !$('mission-hud').hidden && prefs.objectives !== 'menu';
     const headroom = onScreen ? Math.max(top, panelTop + summary + boardHeight + 34) : top;
     const size = parseFloat(body.style.getPropertyValue('--action-size'));
-    layout = touchConsoleLayout(width, Math.floor(bounds.bottom), prefs, size, options.minimapSize, headroom);
+    const bottomInset = parseFloat(getComputedStyle(root).paddingBottom);
+    layout = touchConsoleLayout(width, Math.floor(bounds.bottom), prefs, size, options.minimapSize, headroom, bottomInset);
     const space = bounds.bottom - layout.height;
     body.style.setProperty('--objective-width', `${Math.ceil($('mission-hud').getBoundingClientRect().width)}px`);
     body.style.setProperty('--objective-top', `${panelTop}px`);
@@ -109,6 +115,7 @@ export function createTouchConsole(root, art, source, clip, options) {
     set('height', layout.height);
     set('cell', layout.cell);
     set('map', layout.map);
+    set('info-bottom', layout.info.bottom);
     for (const [slot, box] of Object.entries({map:layout.minimap, info:layout.info,
       portrait:layout.portrait, commands:layout.commands})) {
       set(`${slot}-left`, box.x);

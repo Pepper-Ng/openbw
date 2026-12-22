@@ -91,9 +91,10 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 
 ### Mobile
 
-Touch screens use a dedicated HUD. In landscape, the mission list and launch panel sit side by side. In portrait, switch modes from the bottom bar. Open an Options category, then use the back arrow to edit other categories before applying changes. Tablets keep larger controls and side-by-side navigation.
+Touch screens use a dedicated HUD. In landscape, the mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
 
 - Tap a friendly unit to select it. With a unit selected, tap ground, resources, or enemies for a contextual order.
+- **Options > HUD > UI size** adjusts the top-left toolbar as well as gameplay buttons. At 100% the toolbar buttons look 33 pixels wide but keep a 44-pixel tap area.
 - **Options > Controls > Contextual actions** sets tap priorities for workers, Medics, boarding and following. Choose Assisted, Balanced or Explicit, then change individual actions. A hold uses the alternative. An explicit command takes priority over these rules.
 - **Options > Actions > Customize command layouts** edits each unit's adaptive contextual card. Pick a slot, then choose the command. Choosing a command twice swaps its positions. More contains the remaining orders. The options export includes these layouts.
 - Quick Actions includes **Army** (visible combat units, up to 12), **Builder** (nearest idle worker to the view center), **Follow** and **Deselect**. Drag the map to stop following. Tap outside the panel to close it without giving an order.
@@ -166,7 +167,8 @@ Automatic menu defaults follow the screen's pointer profile, not the most recent
 On a touchscreen, choose **Options > HUD > Landscape HUD > Classic Touch** and select **Apply**. Compact is the default. Turning the device upright restores Compact; rotating back restores the chosen landscape HUD. The desktop HUD preference is independent.
 
 - Classic Touch uses the full 3×3 command card and separate Basic and Advanced building grids. All available commands fit on one page for up to nine actions. Very short screens use two rows when three 44-pixel rows cannot fit. Overflow pages keep Cancel accessible. Compact retains your custom layouts and More menu.
-- **Classic icons** places the command icons directly in the console frame. Hold an icon for its name, requirements and cost. Choose **Use Actions labels** to use your usual label settings. Text-only mode and high contrast still work.
+- **Classic icons** places the command icons directly in the console frame. The current order uses a bright, pale icon instead of a permanent outline. High contrast and accessible colors retain stronger cues. Hold an icon for its name, requirements and cost. Choose **Actions labels** to use your usual label settings.
+- The console reaches the bottom of the landscape viewport. Unit tiles and production controls stay above the home indicator on devices that report a bottom inset.
 - Choose the console height, show the frame always or only with a selection, and choose hidden, static or animated portraits. The portrait window yields space to controls on very narrow screens. The race frame and optional animations use the same game files as the desktop console.
 - Tap or drag the minimap to pan. With an order active, tap the minimap to target it. Use **Options > Actions** for button size, command hand and labels. Hold a command for details. **Hide HUD** temporarily restores the full battlefield.
 
