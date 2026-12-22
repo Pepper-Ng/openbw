@@ -37,6 +37,15 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
 #controls[data-mode="sandbox"][style*="none"] { display: none !important; }
 #sandbox-library, #practice-options, #spectate-row, #lobby-hint { order: 3; }
 #sandbox-library, #practice-options { margin-block: 4px; }
+#terrain-panel { order: 2; min-width: 0; }
+#terrain-panel #map-preview { max-width: 100%; height: auto; }
+#terrain-panel #library-status:empty { display: none; }
+#terrain-panel #preview-map { width: 100%; min-height: 44px; }
+@media (orientation: landscape) and (max-height: 599px) {
+  #terrain-panel { grid-area: 3 / 1; }
+  #controls #sandbox-library { grid-area: 4 / 1; }
+  #controls #practice-options { grid-area: 5 / 1; }
+}
 #controls[data-mode="multiplayer"] #mp { margin-top: 6px; }
 #controls[data-mode="multiplayer"] #mp h2 { display: none; }
 #controls[data-mode="multiplayer"]:has(#mp-host-confirm[hidden]) #map-row { display: none; }
@@ -105,6 +114,7 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
 body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width,136px) / 2 - var(--touch-left) - 4px); }
 body.has-mission-timer #mission-countdown:not([hidden]) { top: var(--touch-top); }
 #topbar button { background: #0c1824df; border-color: #537184; }
+#topbar #touch-favorite:disabled { opacity: .45; cursor: default; }
 #touch-objectives { position: relative; }
 #touch-objectives.objectives-unread::after { content: ''; position: absolute; right: 3px; top: 3px;
   background: var(--accent); width: 8px; height: 8px; border-radius: 50%; }
@@ -116,7 +126,29 @@ body.has-mission-timer #mission-countdown:not([hidden]) { top: var(--touch-top);
 #quick-panel button, #restore-hud { display: grid; justify-items: center; align-content: center; font-size: 11px;
   gap: 3px; padding: 4px; background: var(--raised); color: var(--text); min-width: 46px; min-height: 46px; }
 #quick-panel button[hidden] { display: none; }
+#deck-slots, .tap-profiles { display: grid; gap: 5px; grid-template-columns: repeat(var(--cols,3), minmax(0,1fr)); }
+#deck-slots > *, .tap-profiles button, #deck-reset { min-width: 0; min-height: 44px; font-size: 12px; padding: 4px; width: 100%; }
+#deck-slots span { display: grid; place-items: center; color: var(--muted); }
+.tap-profiles button[aria-pressed="true"] { background: #225169; border-color: var(--beam); }
+#target-hint { white-space: pre-line; }
 #quick-panel button svg { width: 18px; height: 18px; }
+#quick-shield { position: fixed; inset: 0; z-index: 7; touch-action: none; }
+#quick-panel { z-index: 8; max-height: calc(100dvh - var(--toolbar-bottom) - 12px); overflow: auto; }
+#active-mode, #target-hint, #placement-lens {
+  position: fixed; top: var(--toolbar-bottom,56px); left: var(--touch-left); z-index: 5;
+  background: #081923f5; border: 1px solid var(--beam); border-radius: 8px; color: #ddfaff;
+  max-width: min(45vw,280px); font: 600 12px/1.3 system-ui;
+}
+#active-mode { min-height: 44px; padding: 4px 10px; touch-action: manipulation; }
+#target-hint { padding: 6px; pointer-events: none; }
+body:has(#active-mode:not([hidden])) #target-hint { margin-top: 46px; }
+#placement-lens { left: auto; right: var(--touch-right); pointer-events: none; }
+#placement-grid { position: fixed; pointer-events: none; background-image:
+  linear-gradient(#cceeff42 1px, transparent 1px),linear-gradient(90deg,#cceeff42 1px,transparent 1px); }
+body:has(#target-hint:not([hidden]), #active-mode:not([hidden])) :is(#mission-caption,#play-shortcuts,#play-metrics),
+body:has(#settingsbtn[aria-expanded="true"]) :is(#active-mode,#target-hint,#placement-lens,#placement-grid),
+body.hud-hidden :is(#target-hint,#placement-lens,#placement-grid),
+body:has(#placement-lens:not([hidden])) #hud-objectives-dock { display: none; }
 #restore-hud { top: var(--touch-top); }
 body.hud-hidden :is(#hud,#topbar,#mission-hud,#resources,#play-shortcuts,#play-metrics,#mission-caption) { display: none !important; }
 #command-detail { max-width: min(320px,var(--usable-width)); box-sizing: border-box; max-height: 36dvh; overflow-y: auto;
@@ -145,10 +177,14 @@ body[data-objective-button="toolbar"] #hud-objectives-dock #mission-objectives s
 #mission-objectives summary::after { content: ''; width: 6px; height: 6px; margin: 0 3px 3px auto;
   border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #mission-objectives[open] summary::after { transform: rotate(225deg); margin-block: 3px 0; }
-#hud-objectives-dock #mission-objectives-text { padding: 4px 10px; }
-#hud-objectives-dock #mission-objectives-text label { display: inline-flex; align-items: center; min-height: 36px; width: 100%; }
-#mission-hud { top: max(var(--toolbar-bottom),var(--resources-bottom)); pointer-events: none; }
-#hud-objectives-dock #mission-objectives-text { max-height: clamp(44px,var(--objective-space,28svh),42svh); }
+#mission-hud { top: var(--objective-top, max(var(--toolbar-bottom),var(--resources-bottom))); right: var(--touch-right); pointer-events: none; }
+#hud-objectives-dock #mission-objectives-text {
+  box-sizing: border-box; padding: 4px 10px; max-height: min(var(--objective-space,28svh),42svh);
+  overscroll-behavior: contain; touch-action: pan-y;
+}
+#hud-objectives-dock #mission-objectives[open] { width: min(270px,calc(100dvw - 32px)); }
+/* The persistent unread markers replace the extra floating button on touch. */
+#mission-hud #objective-update { display: none; }
 #mission-objectives[open] { pointer-events: auto; }
 #mission-caption { z-index: 3; top: max(var(--toolbar-bottom),var(--resources-bottom)); pointer-events: auto;
   max-height: min(25dvh, var(--caption-space,25dvh));
@@ -167,6 +203,7 @@ body:has(#mission-leaderboard:not([hidden])) #mission-caption { max-width: 48vw;
 #play-shortcuts { flex-wrap: nowrap; overflow-x: auto; }
 #play-shortcuts button { flex: none; }
 #play-shortcuts { z-index: 4; }
+body:has(#wires canvas:nth-child(2)) #card .card-heading .title::after { content: var(--group-health, ''); color: var(--beam); }
 body:has(#settingsbtn[aria-expanded="true"]) :is(#hud-objectives-dock,#mission-caption,#hud,#play-shortcuts,#command-detail) {
   visibility: hidden;
 }
@@ -179,8 +216,9 @@ body:has(#settingsbtn[aria-expanded="true"]) :is(#hud-objectives-dock,#mission-c
 #hud #card .cmd .ico { object-fit: contain; max-height: 100%; max-width: 100%; align-self: center; justify-self: center;
   margin: auto; pointer-events: none; }
 #hud #card .cmd img.ico { image-rendering: auto; }
-#hud #card .cmd .lbl { text-align: center; min-height: 0; max-height: 22px; font-size: clamp(10px, calc(var(--action-size) * .19), 13px);
-  line-height: 1.05; grid-row: 2; overflow: hidden; overflow-wrap: anywhere; }
+#hud #card .cmd .lbl { text-align: center; min-height: 0; max-height: 2.4em;
+  font-size: clamp(10px, calc(var(--compact-size, var(--cell, var(--action-size))) * .19), 13px);
+  line-height: 1.2; grid-row: 2; overflow: hidden; overflow-wrap: anywhere; }
 #hud #card .cmd .touch-cost { grid-row: 3; font-size: 10px; line-height: 11px; }
 #hud #card .cmd .touch-cost:empty { display: none; }
 body[data-labels="icons"] #hud #card .cmd:has(.ico) .lbl,
@@ -213,8 +251,14 @@ body[data-buildings="strip"].touch-building-menu #hud { right: var(--touch-right
 body[data-hand="left"] #hud { right: auto; left: var(--touch-left); }
 body[data-hand="left"][data-buildings="strip"].touch-building-menu #hud { left: var(--touch-left); right: var(--minimap-edge); }
 body.compact-commands { --compact-size: max(44px, min(var(--action-size),
-  round(down, calc((var(--deck-room) - (var(--compact-columns) - 1) * 4px) / var(--compact-columns)), 1px),
+  round(down, calc((var(--deck-room) - var(--selection-reserve,0px) - (var(--compact-columns) - 1) * 4px) / var(--compact-columns)), 1px),
   round(down, calc((100dvh - var(--hud-bottom) - var(--hud-headroom) - (var(--compact-rows) - 1) * 4px - 4px) / var(--compact-rows)), 1px))); }
+@media (orientation: landscape) {
+  body.compact-commands { --selection-reserve: 100px; }
+  body.compact-commands:has(#wires canvas:nth-child(5)) {
+    --selection-reserve: calc(3 * var(--wire-size) + 10px);
+  }
+}
 body.touch-placing #hud { width: calc(2 * var(--action-size) + 8px); }
 body.touch-placing #hud #card .command-grid { grid-template-columns: repeat(2,var(--action-size)); }
 body.touch-placing #hud #card:not(.building-menu):not(.compact-card) .command-grid { grid-auto-rows: var(--action-size); }
@@ -440,6 +484,7 @@ body .desktop-brand, #campaign-edition, #interface-options .touch-replaced { dis
   background: radial-gradient(1px 1px at 70% 25%,#cbf6ff,transparent) 0 0/61px 29px,
     radial-gradient(1px 1px at 20% 85%,#b2e3ff,transparent) 0 0/89px 53px; }
 .mission-orbit span { position: absolute; width: 49%; aspect-ratio: 1; border-radius: 50%; top: 12%; right: -8%;
+  filter: hue-rotate(var(--sector-hue, 0deg));
   background: radial-gradient(circle at 76% 76%,#071521 33%,#0e2032 59%,var(--planet) 73%,#b8eaff 76%);
   box-shadow: -5px -5px 24px color-mix(in srgb,var(--planet) 50%,transparent), inset 2px 2px 4px #aff2ff; }
 .mission-orbit span::after { content: ''; position: absolute; inset: 35% -30%; border: 1px solid #94cee779;

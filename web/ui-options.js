@@ -1,5 +1,14 @@
 export const shortcuts = await import('./hotkeys.js' + new URL(import.meta.url).search);
 const { createTouchMenus } = await import('./touch-menus.js' + new URL(import.meta.url).search);
+const { createDeckEditor, validateDecks } = await import('./gameplay-ui.js' + new URL(import.meta.url).search);
+const tapProfiles = {
+  balanced: { scvTap: 'repair', mechanical: 'inherit', resume: 'select', heal: 'select', board: 'select',
+    friendly: 'select', resource: 'gather', groundTap: 'move' },
+  assisted: { scvTap: 'repair', mechanical: 'repair', resume: 'resume', heal: 'heal', board: 'enter',
+    friendly: 'select', resource: 'gather', groundTap: 'attack-move' },
+  explicit: { scvTap: 'select', mechanical: 'select', resume: 'select', heal: 'select', board: 'select',
+    friendly: 'select', resource: 'select', groundTap: 'move' },
+};
 const { classicHudActive, classicHudMetrics } = await import('./classic-hud.js' + new URL(import.meta.url).search);
 export const UI_OPTIONS_KEY = 'openbw-interface-v1';
 export const DEFAULT_UI_OPTIONS = Object.freeze({
@@ -10,7 +19,10 @@ export const DEFAULT_UI_OPTIONS = Object.freeze({
   placement: 'camera', groundTap: 'move',
   portraitSize: 'balanced', landscapeSize: 'balanced', hand: 'right', quick: 'on',
   buildDock: 'beside', buildLabels: 'auto', objectiveButton: 'right', touchFavorite: 'none',
-  scvTap: 'repair', workerAction: 'attack', holdDetails: 'on', haptics: 'off', wake: 'off',
+  ...tapProfiles.balanced, workerAction: 'attack', holdDetails: 'on', haptics: 'off', wake: 'off',
+  layouts: Object.freeze({}), radius: '0', armyPriority: 'off', repeatBuild: 'off', returnSelection: 'off',
+  groupCount: '3', production: 'off', grid: 'off', lens: 'off', idleAssist: 'off',
+  eventCamera: 'off', briefingStart: 'pause',
   dialogue: 'auto', tips: 'on',
   hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
   edgeSpeed: '16', sensitivity: '100', middlePan: 'on', bars: 'selected', workers: 'menu',
@@ -41,7 +53,12 @@ const choices = {
   groups: ['menu', 'pinned'], labels: ['both', 'icons', 'text', 'adaptive'], selectionScale: ['100', '125', '150'],
   portraitSize: ['small', 'balanced', 'large'], landscapeSize: ['small', 'balanced', 'large'],
   buildDock: ['beside', 'above'], buildLabels: ['auto', 'names', 'icons'], objectiveButton: ['right', 'toolbar'],
-  touchFavorite: ['none', 'queue', 'details', 'groups', 'log', 'hide'],
+  touchFavorite: ['none', 'queue', 'details', 'groups', 'log', 'hide', 'army', 'worker', 'follow', 'clear'],
+  mechanical: ['inherit','repair','select','follow'], resume: ['select','resume'], heal: ['select','heal','follow'],
+  board: ['select','enter'], friendly: ['select','follow'], resource: ['gather','select','move'],
+  groupCount: ['3','5','10'], radius: ['0','6','12'], briefingStart: ['play','pause','skip'],
+  ...Object.fromEntries(['armyPriority','repeatBuild','returnSelection','production','grid','lens','idleAssist','eventCamera']
+    .map(key => [key, ['off', 'on']])),
   hand: ['left', 'right'], quick: ['on', 'off'], scvTap: ['repair', 'enter', 'select'],
   workerAction: ['attack', 'repair', 'gather', 'move'], holdDetails: ['on', 'off'],
   haptics: ['on', 'off'], wake: ['on', 'off'], dialogue: ['auto', 'compact', 'full', 'audio'], tips: ['on', 'off'],
@@ -70,6 +87,7 @@ export function validateUIOptions(value) {
     }
   }
   result.hotkeys = shortcuts.validateHotkeys(value.hotkeys);
+  result.layouts = validateDecks(value.layouts);
   return result;
 }
 
@@ -216,6 +234,10 @@ export function createInterfaceOptions() {
     $('options-notice').hidden = false;
   }
   current = validateUIOptions(saved);
+  const renderDeck = createDeckEditor({
+    get: () => current,
+    change(layouts) { current = validateUIOptions({ ...current, layouts }); apply(); },
+  });
   const editor = shortcuts.createHotkeyEditor({
     dialog, getSettings: () => current.hotkeys,
     setSettings(value) { current = validateUIOptions({ ...current, hotkeys: value }); apply(); },
@@ -250,6 +272,8 @@ export function createInterfaceOptions() {
     activeOptions = resolveUIOptions(current, media.matches, innerWidth, innerHeight);
     const options = activeOptions;
     const body = document.body;
+    for (const button of form.querySelectorAll('[data-tap-profile]'))
+      button.ariaPressed = String(Object.entries(tapProfiles[button.dataset.tapProfile]).every(([key,value]) => options[key] === value));
     body.dataset.commands = options.commands;
     body.dataset.commandLayout = options.layout;
     body.dataset.buildings = options.buildings;
@@ -331,7 +355,15 @@ export function createInterfaceOptions() {
       control.value = current[control.dataset.preference];
     updateOutputs();
     editor.render();
+    renderDeck();
   };
+  for (const button of form.querySelectorAll('[data-tap-profile]')) {
+    button.onclick = () => {
+      current = validateUIOptions({ ...current, ...tapProfiles[button.dataset.tapProfile] });
+      populate();
+      apply();
+    };
+  }
   const close = () => {
     editor.cancelCapture();
     current = validateUIOptions(saved);
@@ -401,6 +433,7 @@ export function createInterfaceOptions() {
       ...current, [control.dataset.preference]: control.type === 'range' ? Number(control.value) : control.value,
     });
     updateOutputs();
+    if (['workerAction','groundTap'].includes(control.dataset.preference)) renderDeck();
     if (control.closest('#options-audio')) {
       activeOptions = { ...activeOptions, [control.dataset.preference]: Number(control.value) };
       hooks.volume?.();
@@ -420,6 +453,7 @@ export function createInterfaceOptions() {
     editor.cancelCapture();
     const tab = dialog.querySelector('[role="tabpanel"]:not([hidden])');
     if (tab.id === 'options-hotkeys') current.hotkeys = shortcuts.validateHotkeys();
+    if (tab.id === 'options-actions') current.layouts = {};
     for (const control of tab.querySelectorAll('[data-preference]')) {
       const key = control.dataset.preference;
       current[key] = DEFAULT_UI_OPTIONS[key];

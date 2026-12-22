@@ -87,9 +87,13 @@ summary { cursor: pointer; }
 #lobby-chat-log { max-height: 120px; overflow-y: auto; overflow-wrap: anywhere; }
 #lobby-chat-log p { margin: 4px; }
 #lobby-latency { text-align: right; font-size: 13px; color: var(--muted); }
-#mission-objectives-text label { cursor: pointer; pointer-events: auto; }
-#mission-objectives-text label:has(input:checked) { text-decoration: line-through; color: var(--muted); }
-#mission-objectives-text input { accent-color: var(--accent); vertical-align: middle; margin: 0 5px 0 0; }
+.objective-heading { color: var(--beam); font-size: .91em; font-weight: 650; }
+.objective-line { display: flex; align-items: baseline; gap: 6px; padding-block: 2px; }
+.objective-line::before { content: '•'; color: var(--muted); }
+.objective-line > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.objective-progress { color: var(--beam); font-variant-numeric: tabular-nums; margin-left: auto; white-space: nowrap; }
+.objective-progress:empty { display: none; }
+.objective-progress.met { color: #99f1bd; }
 #overlay #load-map { background: transparent; padding: 0 4px; color: var(--accent); }
 #slots label { align-self: center; }
 #slots label::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px;
@@ -139,7 +143,46 @@ summary { cursor: pointer; }
 #save-management summary { padding: 10px 0; }
 #import-save { max-width: 100%; }
 .campaign-save-row img { width: 90px; height: 52px; object-fit: cover; float: left; margin-right: 10px; border-radius: 5px; }
-@media (max-width: 510px) { .campaign-save-row img { display: none; } }
+#save-library {
+  color: var(--text); background: #091924; border: 1px solid #386277; border-radius: 14px;
+  width: min(660px, 92vw); max-height: 86dvh; box-sizing: border-box; padding: 0 14px 14px;
+}
+#save-library::backdrop { background: #000a; }
+#save-library header { display: flex; align-items: center; justify-content: space-between; position: sticky;
+  top: 0; background: #091924; padding: 8px 0; z-index: 1; }
+#save-library .campaign-save-row img { width: 134px; height: 78px; }
+#save-library .campaign-save-row { background: #102633; padding: 9px; border-radius: 8px; margin-bottom: 6px; }
+#save-library button { min-width: 44px; min-height: 44px; }
+#save-library #campaign-saves { margin-top: 0; }
+@media (max-width: 560px) {
+  #save-library .campaign-save-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; }
+  #save-library .campaign-save-row > div { grid-column: 1/-1; }
+  #save-library .campaign-save-row img { width: 34%; height: auto; }
+}
+#campaign-setup :is(#mission-dossier,#manage-saves) { grid-column: 1/-1; order: 3; margin: 5px 0; }
+#mission-dossier { text-align: left; color: #bed8e6; font-size: 14px; }
+#mission-dossier summary, #go-table summary { cursor: pointer; padding: 12px; }
+#mission-dossier p, #load-dossier { white-space: pre-line; }
+.mission-name[data-saves]::after { content: attr(data-saves); display: block; color: var(--beam); font-size: 11px; }
+#load-dossier { border-left: 3px solid hsl(var(--sector-hue) 66% 70%); padding: 12px; font-size: 14px;
+  max-height: 22dvh; overflow: auto; background: radial-gradient(circle at right top, hsl(var(--sector-hue) 48% 33%), #102431 72%); }
+#briefing-progress { width: min(19vw,125px); height: 6px; margin-left: auto; accent-color: #5ee3ff; }
+#briefing-speaker-row.transmitting #briefing-speaker { color: #98edff; text-shadow: 0 0 12px #39c4ff99; }
+#briefing-transcript button { width: 100%; text-align: left; padding: 10px; min-height: 44px; white-space: normal; }
+#gameover .go-card { max-height: 90dvh; overflow: auto; }
+#go-highlights { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin: 10px 0; }
+#go-highlights div { background: #102637; color: #bad6e6; font-size: 12px; padding: 8px; border-radius: 7px; }
+#go-highlights strong { display: block; font-size: 18px; color: #f0fbff; }
+#go-next { order: -1; background: #a4f0df; color: #052032; }
+#mp-rows .slot[data-state] { border-left: 3px solid #8bb0c3; padding: 6px; background: #162938; border-radius: 6px; }
+#mp-rows .slot[data-state="ready"] { border-color: #54ddb0; background: #0c302b; }
+#mp-rows .slot[data-state="connecting"] { border-color: #ecb350; }
+#mp-rows .slot[data-state="empty"] { background: transparent; border-color: #4a6475; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes reveal-panel { from { opacity: .65; transform: translateY(3px); } }
+  #interface-options[open] [role="tabpanel"]:not([hidden]), #save-library[open], #settings [data-menu-page]:not([hidden]),
+  #gameover.show .go-card { animation: reveal-panel 140ms ease-out; }
+}
 #save-feedback { position: fixed; left: 50%; top: max(12%,var(--toolbar-bottom,54px)); transform: translateX(-50%);
   max-width: 85vw; padding: 6px 10px; border-radius: 6px; background: #101820ef; color: #a6ebc7;
   pointer-events: none; font-size: 13px; z-index: 7; overflow-wrap: anywhere; }
@@ -165,6 +208,12 @@ summary { cursor: pointer; }
 #play-shortcuts, #group-overview { display: flex; gap: 4px; flex-wrap: wrap; }
 #play-shortcuts { top: var(--toolbar-bottom, 54px); left: max(8px, env(safe-area-inset-left)); max-width: 42vw; }
 #group-overview { margin: 0 0 8px; }
+#attack-history:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-bottom: 8px; }
+#attack-history button { min-width: 44px; min-height: 44px; }
+#play-shortcuts img, #group-overview img { width: 24px; height: 22px; object-fit: contain; margin-right: 4px; vertical-align: middle; }
+#settings [data-touch-group][hidden] { display: none; }
+#settings .control-buttons:has([data-touch-group]) { flex-wrap: wrap; }
+#wires canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 #play-shortcuts[hidden], #play-metrics[hidden], #group-overview[hidden],
 body:has(#mission-hud:not([hidden])) #play-shortcuts:empty { display: none; }
 #play-shortcuts button, #group-overview button { min-height: var(--tool); min-width: var(--tool); margin: 0;

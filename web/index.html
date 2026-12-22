@@ -965,13 +965,22 @@
   <button id="touch-tools" aria-label="Quick actions" aria-expanded="false" aria-controls="quick-panel" hidden><i data-lucide="ellipsis"></i></button>
   <button id="touch-favorite" aria-label="Pinned action" hidden></button>
 </div>
+<div id="quick-shield" hidden></div>
 <div id="quick-panel" hidden>
   <button id="quick-queue" aria-pressed="false"><i data-lucide="list-plus"></i>Queue</button>
   <button id="quick-details" aria-pressed="false"><i data-lucide="info"></i>Details</button>
   <button id="quick-groups"><i data-lucide="users"></i>Groups</button>
+  <button id="quick-army"><i data-lucide="swords"></i>Army</button>
+  <button id="quick-worker"><i data-lucide="hammer"></i>Builder</button>
+  <button id="quick-follow"><i data-lucide="focus"></i>Follow</button>
+  <button id="quick-clear"><i data-lucide="x"></i>Deselect</button>
   <button id="quick-log"><i data-lucide="messages-square"></i>Log</button>
   <button id="quick-hide"><i data-lucide="eye-off"></i>Hide HUD</button>
 </div>
+<button id="active-mode" hidden></button>
+<div id="target-hint" hidden role="status"></div>
+<canvas id="placement-lens" hidden width="128" height="96"></canvas>
+<div id="placement-grid" hidden></div>
 <button id="restore-hud" hidden aria-label="Show HUD"><i data-lucide="eye"></i></button>
 <div id="command-detail" hidden role="status"></div>
 <section id="settings" role="dialog" aria-labelledby="settings-title" tabindex="-1">
@@ -1003,6 +1012,7 @@
   <section data-menu-page="log" id="settings-page-log" hidden><div id="mission-log">No messages yet.</div></section>
   <section id="settings-page-controls" data-menu-page="controls" hidden>
   <div id="group-overview" aria-label="Worker and control group overview"></div>
+  <div id="attack-history" hidden></div>
   <div id="touch-shortcuts" role="group" aria-label="Control groups and zoom">
     <div class="control-order-actions">
       <button type="button" id="touch-queue" class="menu-action" aria-label="Queue orders" title="Queue orders" aria-pressed="false"><i data-lucide="list-plus"></i><span>Queue orders</span></button>
@@ -1045,6 +1055,9 @@
       <div class="row">Tap to position a building. Drag to pan the map or move the outline, as set in Options &gt; Controls. Two fingers pan and zoom without cancelling.</div>
       <div class="row">Queue orders appends supported commands instead of replacing existing orders.</div>
       <div class="row">Details lets you inspect a command without activating it.</div>
+      <div class="row">Tap Queue × or Inspect × to exit that mode. Tap outside Quick Actions to dismiss it.</div>
+      <div class="row">Tap a unit tile to isolate it, double-tap to keep its type or hold to remove it. Tap a single tile to center.</div>
+      <div class="row">Army selects visible fighters. Builder finds a nearby idle worker. Drag to stop following a selection.</div>
       <div class="row">Tap a group to recall it. Hold a group to save the current selection.</div>
     </div>
   </section>
@@ -1122,6 +1135,7 @@
       <img id="briefing-portrait" alt="" hidden>
       <canvas id="briefing-movie" width="60" height="56" aria-hidden="true" hidden></canvas>
       <span id="briefing-speaker"></span>
+      <progress id="briefing-progress" value="0" max="1" aria-label="Briefing progress"></progress>
     </div>
     <div id="briefing-text" aria-live="polite"></div>
     <details id="briefing-transcript" hidden><summary>Transcript</summary><div></div></details>
@@ -1145,7 +1159,8 @@
   <div class="go-card">
     <h1 id="go-title">Game over</h1>
     <div id="go-progress" role="status"></div>
-    <div id="go-table"><table id="go-stats"></table></div>
+    <div id="go-highlights"></div>
+    <details id="go-table"><summary>Statistics</summary><table id="go-stats"></table></details>
     <div class="go-actions">
       <button id="go-replay">Save replay (.rep)</button>
       <button id="go-retry" hidden>Retry Mission</button>
@@ -1166,6 +1181,7 @@
   <p id="options-notice" role="status" hidden>Interface options could not be loaded. Open Options for details.</p>
   <section id="loading" aria-labelledby="load-title">
     <h2 id="load-title">Preparing game</h2>
+    <p id="load-dossier" hidden></p>
     <div id="bar" role="progressbar" aria-label="Loading progress"><i></i></div>
     <div id="load-detail"><span id="msg" role="status">Preparing…</span><span id="load-percent"></span></div>
     <ol id="load-stages"><li>Game files</li><li>Map</li><li>Engine</li><li>Start</li></ol>
@@ -1285,7 +1301,13 @@
         <button id="campaign-start" type="button"><i data-lucide="play"></i><span id="campaign-start-label">Start Mission</span></button>
       </div>
       <fieldset id="campaign-missions" aria-label="Missions"></fieldset>
-      <div id="campaign-saves" aria-label="Saved games"></div>
+      <details id="mission-dossier" hidden><summary>Mission intel</summary><p></p><small></small></details>
+      <button id="manage-saves" type="button" hidden>Saved games</button>
+      <dialog id="save-library" aria-label="Saved games">
+        <header><label><input id="filter-saves" type="checkbox"> This mission only</label>
+          <button type="button" id="close-saves">Close</button></header>
+        <div id="campaign-saves" aria-label="Saved games"></div>
+      </dialog>
       <details id="save-management">
         <summary>Import and storage</summary>
         <p>Choose a saved-game JSON file and a destination. Importing does not unlock missions.</p>
@@ -1311,17 +1333,20 @@
       <span id="load-wrap"><button id="load-map" type="button"><i data-lucide="folder-open"></i>Open local map</button></span>
       <input type="file" id="map-file" accept=".scx,.scm" hidden>
     </div>
+    <div id="terrain-panel">
+      <button id="preview-map" type="button">Preview terrain</button>
+      <canvas id="map-preview" aria-label="Selected map terrain" hidden></canvas>
+      <p id="library-status" role="status"></p>
+    </div>
     <details id="sandbox-library" class="option-section">
       <summary>Maps &amp; saved setups</summary>
       <label>Filter map list<input type="search" id="map-filter" placeholder="Map name"></label>
       <label>Sort maps<select id="map-sort"><option value="name">Name</option><option value="players">Players</option></select></label>
-      <div class="row"><button id="map-favorite" type="button">Favorite map</button><button id="preview-map" type="button">Preview terrain</button></div>
-      <canvas id="map-preview" aria-label="Selected map terrain" hidden></canvas>
+      <div class="row"><button id="map-favorite" type="button">Favorite map</button></div>
       <label>Setup name<input type="text" id="setup-name" maxlength="40"></label>
       <button id="save-setup" type="button">Save current setup</button>
       <label>Load setup<select id="setup-list"></select></label>
       <button id="delete-setup" type="button">Delete selected setup</button>
-      <p id="library-status" role="status"></p>
     </details>
     <details id="practice-options" class="option-section">
       <summary>Starting position &amp; solo practice</summary>
@@ -1417,6 +1442,28 @@
               <option value="repair">Repair first</option><option value="enter">Enter if possible</option><option value="select">Select, don't repair</option>
             </select></label>
             <p id="scv-help"></p>
+            <details class="option-section"><summary>Contextual actions</summary>
+              <div class="tap-profiles"><button type="button" data-tap-profile="assisted">Assisted</button>
+                <button type="button" data-tap-profile="balanced">Balanced</button>
+                <button type="button" data-tap-profile="explicit">Explicit</button></div>
+              <p>Presets also set SCV and ground taps. Change individual actions below. Hold instead of tapping to use the alternative.</p>
+              <label>SCV on damaged machine<select data-preference="mechanical"><option value="inherit">Use SCV rule</option><option value="repair">Repair</option><option value="select">Select</option><option value="follow">Follow</option></select></label>
+              <label>SCV on unfinished building<select data-preference="resume"><option value="select">Select</option><option value="resume">Resume</option></select></label>
+              <label>Medic on injured unit<select data-preference="heal"><option value="select">Select</option><option value="heal">Heal</option><option value="follow">Follow</option></select></label>
+              <label>Bunker or transport<select data-preference="board"><option value="select">Select</option><option value="enter">Enter</option></select></label>
+              <label>Other friendly unit<select data-preference="friendly"><option value="select">Select</option><option value="follow">Follow</option></select></label>
+              <label>Worker on resource<select data-preference="resource"><option value="gather">Gather</option><option value="select">Select</option><option value="move">Move</option></select></label>
+            </details>
+            <details class="option-section"><summary>Selection &amp; building help</summary>
+              <label>Extra selection radius<select data-preference="radius"><option value="0">Exact</option><option value="6">6 px</option><option value="12">12 px</option></select></label>
+              <label>Prefer army in box<select data-preference="armyPriority"><option value="off">Off</option><option value="on">On</option></select></label>
+              <label>Select idle worker when selection clears<select data-preference="idleAssist"><option value="off">Off</option><option value="on">Solo only</option></select></label>
+              <label>Construction grid<select data-preference="grid"><option value="off">Off</option><option value="on">On</option></select></label>
+              <label>Placement lens<select data-preference="lens"><option value="off">Off</option><option value="on">On</option></select></label>
+              <label>Repeat with another idle worker<select data-preference="repeatBuild"><option value="off">Off</option><option value="on">Solo only</option></select></label>
+              <label>Restore selection after Builder<select data-preference="returnSelection"><option value="off">Off</option><option value="on">On</option></select></label>
+              <p>Builder selects the idle worker nearest the center of the view. Each placement needs confirmation.</p>
+            </details>
             <label>Worker shortcut<select data-preference="workerAction"><option value="attack">Attack</option><option value="repair">Repair</option><option value="gather">Gather</option><option value="move">Move</option></select></label>
             <p>Replaces Attack on the contextual worker card. Other orders stay under More.</p>
             <details class="option-section"><summary>Touch gestures &amp; device</summary>
@@ -1441,12 +1488,19 @@
         <section id="options-actions" role="tabpanel" aria-labelledby="tab-actions" hidden>
           <h3>Action buttons</h3>
           <div class="touch-options">
+            <details id="deck-editor" class="option-section"><summary>Customize command layouts</summary>
+              <p>For contextual, adaptive cards. Pick a command to move it here. Unavailable slots stay empty.</p>
+              <label>Unit<select id="deck-type"></select></label>
+              <label>Layout<select id="deck-size"><option value="3">2 × 2</option><option value="5">3 × 2</option></select></label>
+              <div id="deck-slots"></div><p id="deck-more"></p>
+              <button id="deck-reset" type="button">Reset this unit</button>
+            </details>
             <label>Landscape buttons<select data-preference="landscapeSize"><option value="small">Minimal</option><option value="balanced">Balanced</option><option value="large">Comfortable</option></select></label>
             <label>Portrait buttons<select data-preference="portraitSize"><option value="small">Minimal</option><option value="balanced">Balanced</option><option value="large">Comfortable</option></select></label>
             <p id="touch-size-hint"></p>
             <label>Command hand<select data-preference="hand"><option value="right">Right</option><option value="left">Left</option></select></label>
             <label>Quick actions<select data-preference="quick"><option value="on">Toolbar</option><option value="off">Menu only</option></select></label>
-            <label>One-tap shortcut<select data-preference="touchFavorite"><option value="none">None</option><option value="queue">Queue orders</option><option value="details">Command details</option><option value="groups">Control groups</option><option value="log">Mission messages</option><option value="hide">Hide HUD</option></select></label>
+            <label>One-tap shortcut<select data-preference="touchFavorite"><option value="none">None</option><option value="queue">Queue orders</option><option value="details">Command details</option><option value="groups">Control groups</option><option value="log">Mission messages</option><option value="hide">Hide HUD</option><option value="army">Visible army</option><option value="worker">Nearest builder</option><option value="follow">Follow selection</option><option value="clear">Deselect</option></select></label>
             <label>Portrait construction<select data-preference="buildDock"><option value="beside">Beside minimap</option><option value="above">Wide palette above</option></select></label>
             <label>Building labels<select data-preference="buildLabels"><option value="auto">Follow commands</option><option value="names">Names and costs</option><option value="icons">Icons and costs</option></select></label>
           </div>
@@ -1481,6 +1535,10 @@
             <label>Color cues<select data-preference="palette"><option value="standard">Standard</option><option value="accessible">Blue / amber + labels</option></select></label>
             <label>Idle workers<select data-preference="workers"><option value="menu">Controls menu</option><option value="pinned">Show on screen</option></select></label>
             <label>Control groups<select data-preference="groups"><option value="menu">Controls menu</option><option value="pinned">Show on screen</option></select></label>
+            <label>Visible group slots<select data-preference="groupCount"><option>3</option><option>5</option><option>10</option></select></label>
+            <label>Production overview<select data-preference="production"><option value="off">Off</option><option value="on">On</option></select></label>
+            <label>Briefing playback<select data-preference="briefingStart"><option value="play">Play automatically</option><option value="pause">Start paused</option><option value="skip">Skip watched</option></select></label>
+            <label>Center on attacks<select data-preference="eventCamera"><option value="off">Off</option><option value="on">When idle in solo play</option></select></label>
           </details>
           <details class="option-section"><summary>Notifications &amp; performance</summary>
             <label>Autosave indicator<select data-preference="saveIndicator"><option value="pulse">Pulse twice</option><option value="quiet">Hidden</option></select></label>

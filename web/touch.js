@@ -53,7 +53,56 @@ export function touchMessage(text) {
   return { tip, text: text.replace(/^\s*tip\s*:?\s*/i, '').trim() };
 }
 
-export function setupTouch({ options, engine, menu, enabled, inGame, session }) {
+export function createTouchModes() {
+  const exit = $('active-mode');
+  const controls = {queue: $('touch-queue'), inspect: $('touch-info')};
+  const shortcuts = {queue: $('quick-queue'), inspect: $('quick-details')};
+  let active = '';
+  function set(mode) {
+    if (mode && controls[mode].hidden) return;
+    active = mode;
+    for (const name of Object.keys(controls))
+      controls[name].ariaPressed = shortcuts[name].ariaPressed = String(mode === name);
+    for (const cmd of document.querySelectorAll('#card .inspect')) {
+      cmd.classList.remove('inspect');
+      cmd.ariaExpanded = 'false';
+    }
+    exit.hidden = !mode;
+    exit.textContent = mode ? `${mode === 'queue' ? 'Queue' : 'Inspect'} ×` : '';
+    exit.ariaLabel = `Exit ${mode} mode`;
+    exit.dispatchEvent(new Event('modechange'));
+  }
+  exit.onclick = () => set('');
+  for (const name of Object.keys(controls)) {
+    controls[name].onclick = () => set(active === name ? '' : name);
+    controls[name].hidden = shortcuts[name].hidden = true;
+  }
+  return {
+    get queue() { return active === 'queue'; },
+    get inspect() { return active === 'inspect'; },
+    reset() { if (active) set(''); },
+    update(canQueue, canInspect) {
+      if (controls.queue.hidden === !canQueue && controls.inspect.hidden === !canInspect) return;
+      controls.queue.hidden = shortcuts.queue.hidden = !canQueue;
+      controls.inspect.hidden = shortcuts.inspect.hidden = !canInspect;
+      if (active && controls[active].hidden) set('');
+      else exit.dispatchEvent(new Event('modechange'));
+    },
+  };
+}
+
+export function resolveTouchAction(engine, prefs, px, py, held, queued) {
+  const mechanical = ['inherit','select','follow','repair'].indexOf(prefs.mechanical);
+  const result = engine.openbw_touch_context?.(px, py, held, queued, prefs.resume === 'resume',
+    ['select','heal','follow'].indexOf(prefs.heal), prefs.board === 'enter', prefs.friendly === 'follow',
+    ['gather','select','move'].indexOf(prefs.resource), mechanical);
+  if (result) return result;
+  const worker = engine.openbw_touch_scv?.(px, py, ['repair','enter','select'].indexOf(prefs.scvTap), held, queued);
+  if (worker) return worker;
+  return !held && prefs.groundTap === 'attack-move' && engine.openbw_touch_attack_move?.(px, py, queued) ? 2 : 0;
+}
+
+export function setupTouch({ options, engine, menu, enabled, inGame, session, modes, read, notify }) {
   const card = $('card'), panel = $('quick-panel'), tools = $('touch-tools');
   const detail = $('command-detail');
   const layoutBuildings = createBuildTray(card, options, enabled);
@@ -62,7 +111,7 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
     if (options.resolved.haptics === 'on') navigator.vibrate?.(20);
   };
   const collapse = () => {
-    panel.hidden = true;
+    $('quick-shield').hidden = panel.hidden = true;
     tools.ariaExpanded = 'false';
   };
   function showHud() {
@@ -77,17 +126,45 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
   tools.onclick = event => {
     event.stopPropagation();
     menu.close();
-    panel.hidden = !panel.hidden;
+    $('quick-shield').hidden = panel.hidden = !panel.hidden;
     tools.ariaExpanded = String(!panel.hidden);
-    for (const [quick, source] of [['quick-queue', 'touch-queue'], ['quick-details', 'touch-info']]) {
-      $(quick).hidden = $(source).hidden;
-      $(quick).ariaPressed = $(source).ariaPressed;
-    }
   };
+  $('quick-shield').onclick = collapse;
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || panel.hidden) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    collapse();
+    tools.focus();
+  }, true);
   $('quick-queue').onclick = () => { $('touch-queue').click(); collapse(); };
   $('quick-details').onclick = () => { $('touch-info').click(); collapse(); };
+  let following = false, hadSelection = false, lastHint = '', nextHint = 0;
+  const follow = value => {
+    following = value;
+    $('quick-follow').ariaPressed = String(value);
+    updateFavorite();
+  };
+  const selected = () => !!$('wires').childElementCount;
+  $('quick-follow').onclick = () => {
+    collapse();
+    if (!selected()) return notify('Select a unit to follow');
+    follow(!following);
+    if (following) notify('Following selection · drag to stop');
+  };
+  $('screen').addEventListener('touchmove', () => { if (following) follow(false); }, {passive:true});
+  for (const [id, action, error] of [['clear', 0, 'Cancel targeting first'], ['army', 1, 'No combat units in view'],
+    ['worker', 2, 'No idle worker available']]) {
+    $(`quick-${id}`).onclick = () => {
+      collapse();
+      modes.reset();
+      if (!engine.openbw_touch_select?.(action)) notify(error);
+      else hadSelection = false;
+    };
+  }
   $('quick-hide').onclick = () => {
     collapse();
+    modes.reset();
     document.body.classList.add('hud-hidden');
     $('restore-hud').hidden = false;
   };
@@ -106,8 +183,10 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
       favorite.replaceChildren(action.querySelector('svg').cloneNode(true));
       favorite.title = favorite.ariaLabel = action.textContent.trim();
     }
-    const toggle = name === 'queue' ? $('touch-queue') : name === 'details' ? $('touch-info') : null;
-    if (toggle) favorite.ariaPressed = toggle.ariaPressed;
+    const toggle = name === 'queue' || name === 'details';
+    favorite.disabled = toggle && action.hidden;
+    if (toggle) favorite.ariaPressed = action.ariaPressed;
+    else if (name === 'follow') favorite.ariaPressed = String(following);
     else favorite.removeAttribute('aria-pressed');
   }
   favorite.onclick = event => {
@@ -116,8 +195,7 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
     $(`quick-${favorite.dataset.action}`).click();
     updateFavorite();
   };
-  for (const toggle of [$('touch-queue'), $('touch-info')])
-    toggle.addEventListener('click', updateFavorite);
+  $('active-mode').addEventListener('modechange', updateFavorite);
   options.subscribe(updateFavorite);
   updateFavorite();
   $('touch-objectives').onclick = event => {
@@ -135,7 +213,7 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
   };
   document.addEventListener('pointerdown', event => {
     if (!enabled()) return;
-    if (!event.target.closest('#quick-panel,#touch-tools')) collapse();
+    if (!event.target.closest('#quick-panel,#quick-shield,#touch-tools')) collapse();
     if (!event.target.closest('#command-detail')) detail.hidden = true;
   }, true);
   card.addEventListener('pointerdown', event => {
@@ -145,7 +223,7 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
     held = false;
     clearTimeout(holdTimer);
     const cmd = event.target.closest('.cmd');
-    if (!cmd || options.resolved.holdDetails !== 'on' || cmd.dataset.command.startsWith('ui-')) return;
+    if (!cmd || options.resolved.holdDetails !== 'on' || /^(ui-|back:|confirm:)/.test(cmd.dataset.command)) return;
     holdTimer = setTimeout(() => {
       if (!cmd.isConnected) return;
       held = true;
@@ -198,5 +276,48 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session }) 
   options.subscribe(() => { clear(); showHud(); syncWake(); });
   window.addEventListener('blur', clear);
   if (session.mission) $('briefing-begin').addEventListener('click', () => queueMicrotask(syncWake));
-  return { clear, showHud, syncWake, haptic, layoutBuildings };
+  const hint = $('target-hint'), lens = $('placement-lens'), grid = $('placement-grid'), screen = $('screen');
+  function frame(now, cursor) {
+    if (!enabled() || !inGame()) {
+      hint.hidden = lens.hidden = grid.hidden = true;
+      return;
+    }
+    const prefs = options.resolved;
+    const targeting = [1,2,4].includes(cursor);
+    if (!selected() && following) follow(false);
+    if (!selected() && hadSelection && !session.link && prefs.idleAssist === 'on' && !targeting && !menu.isOpen)
+      engine.openbw_idle_workers?.(1);
+    hadSelection = selected();
+    if (!targeting) {
+      if (!hint.hidden || !grid.hidden || !lens.hidden) hint.hidden = lens.hidden = grid.hidden = true;
+      nextHint = 0;
+      return;
+    }
+    if (now < nextHint) return;
+    nextHint = now + 65;
+    const text = engine.openbw_target_hint ? read(engine.openbw_target_hint()) : '';
+    if (text !== lastHint) hint.textContent = lastHint = text;
+    hint.hidden = !text;
+    grid.hidden = cursor !== 2 || prefs.grid !== 'on';
+    lens.hidden = cursor !== 2 || prefs.lens !== 'on' || !(engine.openbw_placement_flags?.() & 4);
+    if (lens.hidden && grid.hidden) return;
+    const view = engine.openbw_placement_point(2);
+    if (!grid.hidden) {
+      const bounds = screen.getBoundingClientRect(), k = bounds.width / view;
+      Object.assign(grid.style, {left:`${bounds.left}px`, top:`${bounds.top}px`, width:`${bounds.width}px`,
+        height:`${bounds.height}px`, backgroundSize:`${32*k}px ${32*k}px`,
+        backgroundPosition:`${-engine.openbw_camera(0)*k}px ${-engine.openbw_camera(1)*k}px`});
+    }
+    if (!lens.hidden) {
+      const ctx = lens.getContext('2d'), scale = screen.width / view;
+      ctx.clearRect(0,0,128,96);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(screen, engine.openbw_placement_point(0)*scale-32, engine.openbw_placement_point(1)*scale-24,64,48,0,0,128,96);
+    }
+  }
+  function beforeRender() {
+    if (following && enabled() && inGame() && selected() && !menu.isOpen && !options.open &&
+        ![1,2,4].includes(engine.openbw_cursor())) engine.openbw_center_selection?.();
+  }
+  return { clear, showHud, syncWake, haptic, layoutBuildings, frame, beforeRender };
 }

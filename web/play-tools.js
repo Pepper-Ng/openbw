@@ -1,5 +1,5 @@
 // Keep optional overlays off the simulation clock and limit their DOM updates.
-export function createPlayTools(x, options, notify, recall, tickRate) {
+export function createPlayTools(x, options, notify, recall, tickRate, {read, iconURL, solo, interactive}) {
   const pinned = document.getElementById('play-shortcuts');
   const overview = document.getElementById('group-overview');
   const metrics = document.getElementById('play-metrics');
@@ -30,8 +30,39 @@ export function createPlayTools(x, options, notify, recall, tickRate) {
     el.onclick = click;
     return el;
   }
-  function sync(container, workerCount, groups) {
-    const signature = `${workerCount}:${groups.join(',')}`;
+  const history = document.getElementById('attack-history');
+  let lastActivity = performance.now(), lastAttacks = '';
+  const activity = () => { lastActivity = performance.now(); };
+  for (const type of ['pointerdown','pointermove','keydown','wheel']) window.addEventListener(type, activity, {passive:true});
+  const readActivity = id => x.openbw_activity ? read(x.openbw_activity(id)).trim() : '';
+  function updateAttacks(prefs, now) {
+    const attacks = readActivity(-2);
+    if (lastAttacks === attacks) return;
+    lastAttacks = attacks;
+    history.replaceChildren();
+    history.hidden = !attacks;
+    if (!attacks) return;
+    const label = document.createElement('strong');
+    label.textContent = 'Recent attacks';
+    history.append(label);
+    attacks.split('\n').reverse().forEach((line, i) => {
+      const [xPos,yPos] = line.split('\t').map(Number);
+      const jump = () => x.openbw_center_at(xPos,yPos);
+      history.append(button(i ? `−${i}` : 'Latest', `Center on attack at ${xPos}, ${yPos}`, jump));
+      if (!i && solo && prefs.eventCamera === 'on' && now - lastActivity > 5000 && interactive() &&
+          x.openbw_cursor() === 0 && !document.hidden) jump();
+    });
+  }
+  function composition(text) {
+    const counts = new Map();
+    for (const line of text.split('\n')) {
+      const name = line.split('\t')[1];
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    return [...counts].map(([name,n]) => `${n} ${name}`).join(', ');
+  }
+  function sync(container, workerCount, groups, members, production = '') {
+    const signature = `${workerCount}:${groups.join(',')}:${members.join(';')}:${production}`;
     if (container.dataset.snapshot === signature) return;
     container.dataset.snapshot = signature;
     container.replaceChildren();
@@ -39,10 +70,27 @@ export function createPlayTools(x, options, notify, recall, tickRate) {
     groups.forEach((value, index) => {
       const count = value & 255, health = value >> 8;
       if (!count) return;
-      const key = button(`${index} · ${count}`, `Group ${index}: ${count} units, ${health}% HP`, () => recall(index));
+      const title = `Group ${index}: ${composition(members[index])}, ${health}% HP`;
+      const key = button(`${index} · ${count}`, title, () => recall(index));
+      const icon = new Image();
+      icon.alt = '';
+      icon.src = iconURL(parseInt(members[index],10));
+      key.prepend(icon);
+      if (container === overview) key.append(` · ${composition(members[index])}`);
+      let hold, inspected = false;
+      key.onpointerdown = () => {
+        inspected = false;
+        hold = setTimeout(() => { inspected = true; notify(title); }, 450);
+      };
+      key.onpointerup = key.onpointercancel = key.onpointerleave = () => clearTimeout(hold);
+      key.onclick = () => { if (!inspected) recall(index); };
       key.style.setProperty('--hp', `${health}%`);
       container.append(key);
     });
+    if (production) {
+      const summary = composition(production);
+      container.append(button(`Training: ${production.split('\n').length}`, summary, () => notify(summary)));
+    }
     container.hidden = !container.childElementCount;
   }
 
@@ -54,12 +102,16 @@ export function createPlayTools(x, options, notify, recall, tickRate) {
     if (now < nextUpdate) return;
     nextUpdate = now + 300;
     const prefs = options.resolved;
-    const showMenu = !!overview.getClientRects().length || !overview.closest('[data-menu-page]').hidden;
+    const showMenu = !overview.closest('[data-menu-page]').hidden;
+    if (showMenu || prefs.eventCamera === 'on') updateAttacks(prefs, now);
     const workers = showMenu || prefs.workers === 'pinned' ? x.openbw_idle_workers?.(0) : 0;
     const groups = showMenu || prefs.groups === 'pinned'
       ? Array.from({ length: 10 }, (_, i) => x.openbw_group_info?.(i) || 0) : [];
-    if (showMenu) sync(overview, workers, groups);
-    sync(pinned, prefs.workers === 'pinned' && workers, prefs.groups === 'pinned' ? groups : []);
+    const members = groups.map((n,i) => n ? readActivity(i) : '');
+    if (showMenu) sync(overview, workers, groups, members);
+    const visible = groups.map((n,i) => (i || 10) <= Number(prefs.groupCount) ? n : 0);
+    sync(pinned, prefs.workers === 'pinned' && workers, prefs.groups === 'pinned' ? visible : [], members,
+      prefs.production === 'on' ? readActivity(-1) : '');
     if (now - since < 900) return;
     const tick = x.openbw_frame(), stats = [];
     if (prefs.elapsed === 'on') {

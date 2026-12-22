@@ -259,6 +259,10 @@ struct play_ui : ui_functions {
 	bool targeting = false;                       // an order awaiting a target click
 	bool paused = false;                          // frozen: ignore game input (camera still ok)
 	bool touch_controls = false;
+	bool prefer_army = false, selecting_box = false, repeat_build = false, restore_builder = false;
+	a_vector<unit_id> previous_selection;
+	a_vector<xy> attack_history;
+	int last_attack_frame = -1000;
 	// Native hosts retain touch-derived defaults until presentation is configured.
 	int command_presentation = 0;
 	int building_presentation = 0;
@@ -559,7 +563,10 @@ struct play_ui : ui_functions {
 	}
 
 	// Put the camera's centre on a map position (clamped to the map by ui.update()).
-	void center_on(xy pos) { screen_pos = xy(pos.x - view_width / 2, pos.y - view_height / 2); }
+	void center_on(xy pos) {
+		screen_pos = xy(std::max(0, std::min(pos.x - (int)view_width / 2, (int)game_st.map_width - (int)view_width)),
+		                std::max(0, std::min(pos.y - (int)view_height / 2, (int)game_st.map_height - (int)view_height)));
+	}
 
 	void center_on_selection() {
 		long sx = 0, sy = 0; int n = 0;
@@ -586,6 +593,12 @@ struct play_ui : ui_functions {
 		last_recalled_group = n;
 	}
 
+	bool idle_worker(unit_t* u) {
+		return ut_worker(u) && u_completed(u) && !unit_dying(u) && !u_loaded(u) && !u_burrowed(u) &&
+		       (u->order_type->id == Orders::PlayerGuard || u->order_type->id == Orders::Guard ||
+		        u->order_type->id == Orders::Stop);
+	}
+
 	int idle_workers(bool select) {
 		if (spectator) return 0;
 		int count = 0;
@@ -594,9 +607,7 @@ struct play_ui : ui_functions {
 		unit_t* current = select ? primary_selected() : nullptr;
 		bool passed = false;
 		for (unit_t* u : ptr(st.player_units[my_player])) {
-			if (!ut_worker(u) || !u_completed(u) || unit_dying(u) || u_loaded(u) || u_burrowed(u) ||
-			    (u->order_type->id != Orders::PlayerGuard && u->order_type->id != Orders::Guard &&
-			     u->order_type->id != Orders::Stop)) continue;
+			if (!idle_worker(u)) continue;
 			++count;
 			if (!first) first = u;
 			if (passed && !next) next = u;
@@ -610,6 +621,48 @@ struct play_ui : ui_functions {
 			center_on(worker->sprite->position);
 		}
 		return count;
+	}
+
+	unit_t* nearest_worker(xy pos, unit_t* exclude = nullptr) {
+		unit_t* best = nullptr;
+		int distance = 0;
+		for (auto* u : ptr(st.player_units[my_player])) {
+			if (u == exclude || !idle_worker(u) || (exclude && exclude->unit_type != u->unit_type)) continue;
+			auto delta = u->sprite->position - pos;
+			int d = delta.x * delta.x + delta.y * delta.y;
+			if (!best || d < distance) { best = u; distance = d; }
+		}
+		return best;
+	}
+
+	bool combat_unit(unit_t* u) {
+		return u->owner == my_player && !ut_worker(u) && !ut_building(u) && u_completed(u) &&
+		       !unit_dying(u) && !u_loaded(u) && unit_can_be_selected(u) && !unit_hidden_by_fog(u) &&
+		       (unit_can_attack(u) || unit_is_carrier(u) || unit_is_reaver(u) || unit_is(u, UnitTypes::Terran_Medic));
+	}
+
+	bool touch_select(int action) {
+		if (spectator || paused || pending_build || targeting) return false;
+		a_vector<unit_t*> units;
+		if (action == 1) {
+			for (auto* u : find_units({screen_pos, screen_pos + xy(view_width, view_height)}))
+				if (combat_unit(u)) units.push_back(u);
+			if (units.empty()) return false;
+		} else if (action == 2) {
+			auto* worker = nearest_worker(screen_pos + xy(view_width / 2, view_height / 2));
+			if (!worker) return false;
+			units.push_back(worker);
+		} else if (action != 0) return false;
+		auto previous = current_selection;
+		current_selection_clear();
+		for (auto* unit : units) current_selection_add(unit);
+		on_selection(false);
+		if (action == 2) {
+			if (restore_builder) previous_selection = previous;
+			menu = 1;
+			refresh_card();
+		}
+		return true;
 	}
 
 	void select_wire(int raw_id, bool remove, bool same_type) {
@@ -759,6 +812,18 @@ struct play_ui : ui_functions {
 	// Selection ack: the unit's "what" line, escalating to its "pissed"
 	// (annoyed) lines when the same single unit is clicked repeatedly.
 	void on_selection(bool) override {
+		previous_selection.clear();
+		if (selecting_box && prefer_army && touch_controls && current_selection.size() > 1) {
+			a_vector<unit_t*> army;
+			for (auto uid : current_selection) {
+				auto* u = get_unit(uid);
+				if (u && combat_unit(u)) army.push_back(u);
+			}
+			if (!army.empty()) {
+				current_selection_clear();
+				for (auto* u : army) current_selection_add(u);
+			}
+		}
 		if (current_selection.size() > 12) current_selection.resize(12);   // BW's 12-unit cap
 		// Can't select what you can't see: drop anything hidden by fog.
 		if (fog_player >= 0) {
@@ -1427,7 +1492,7 @@ struct play_ui : ui_functions {
 			else center_on(pos);
 		} else if (button == 3 && !paused && !spectator) {
 			if (pending_build || targeting || menu) {
-				clear_pending(); targeting = false; menu = 0; refresh_card();
+				cancel_action();
 			} else if (!current_selection.empty()) {
 				show_marker(pos);
 				sync_selection();
@@ -1878,11 +1943,16 @@ struct play_ui : ui_functions {
 		stats_out = format("%d\t%d", outcome, (int)st.current_frame);
 		for (int i = 0; i != 8; ++i) {
 			if (!st.players[i].initially_active) continue;
-			stats_out += format("\n%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d",
+			int lost = 0, kills = 0;
+			for (int j = 0; j < 228; ++j) {
+				lost += st.dead_unit_counts[i][(UnitTypes)j];
+				kills += st.killed_unit_counts[i][(UnitTypes)j];
+			}
+			stats_out += format("\n%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d",
 				i == my_player ? 1 : 0, (int)st.players[i].race, st.players[i].color,
 				st.total_non_buildings_ever_completed[i], st.total_buildings_ever_completed[i],
 				st.total_minerals_gathered[i], st.total_gas_gathered[i],
-				st.unit_score[i] + st.building_score[i]);
+				st.unit_score[i] + st.building_score[i], lost, kills);
 		}
 		return stats_out.c_str();
 	}
@@ -2027,6 +2097,11 @@ struct play_ui : ui_functions {
 
 	void add_alert(unit_t* u) {
 		xy pos = u->sprite->position;
+		if (st.current_frame - last_attack_frame >= 64) {
+			if (attack_history.size() == 5) attack_history.erase(attack_history.begin());
+			attack_history.push_back(pos);
+			last_attack_frame = st.current_frame;
+		}
 		ping_minimap(u, 1);
 		// Voice: quiet while the fight is already on screen (as the original is), and a
 		// long gap between announcements.
@@ -2215,6 +2290,27 @@ struct play_ui : ui_functions {
 
 	void clear_pending() { pending_build = nullptr; pending_land = false; pending_addon = nullptr; touch_placement_ready = false; }
 
+	void finish_builder() {
+		if (previous_selection.empty()) return;
+		auto previous = std::move(previous_selection);
+		previous_selection.clear();
+		if (!restore_builder) return;
+		current_selection_clear();
+		for (auto uid : previous) {
+			auto* u = get_unit(uid);
+			if (u && u->owner == my_player && !unit_dying(u) && !u_loaded(u)) current_selection_add(u);
+		}
+		on_selection(false);
+	}
+
+	void cancel_action() {
+		clear_pending();
+		targeting = false;
+		menu = 0;
+		finish_builder();
+		refresh_card();
+	}
+
 	void preview_placement(int screen_x, int screen_y) {
 		if (!touch_controls || !pending_build || screen_x < 0 || screen_y < 0 ||
 		    screen_x >= screen_width || screen_y >= screen_height) return;
@@ -2259,7 +2355,7 @@ struct play_ui : ui_functions {
 			default: break;
 			}
 			switch (c.act) {
-			case C_BACK:      clear_pending(); targeting = false; menu = 0; refresh_card(); break;
+			case C_BACK:      cancel_action(); break;
 			case C_CONFIRM:   if (pending_build && touch_placement_ready) place_pending_at(touch_placement_position);
 			                  refresh_card(); break;
 			case C_MOVE:      start_target(T_MOVE); break;
@@ -2390,6 +2486,14 @@ struct play_ui : ui_functions {
 		if (target && unit_hidden_by_fog(target)) target = nullptr;   // can't target through fog
 		// A unit target gets only the target flash; the ground circle is for ground orders
 		// (matches the right-click path — both at once looked wrong on attack clicks).
+		if (touch_controls && pending_targ == T_REPAIR && !touch_repair_target(target)) {
+			raise_error(a_string("Choose a damaged, completed mechanical ally"));
+			return;
+		}
+		if (touch_controls && pending_targ == T_GATHER && (!target || !ut_resource(target))) {
+			raise_error(a_string("Choose minerals or a working gas building"));
+			return;
+		}
 		if (pending_targ == T_SPELL && pending_spell_order == Orders::MedicHeal &&
 		    (!primary_selected() || !medic_can_heal_target(primary_selected(), target))) {
 			raise_error(a_string("Cannot heal this target"));
@@ -2461,6 +2565,56 @@ struct play_ui : ui_functions {
 
 	void place_pending(int mx, int my) { place_pending_at(screen_to_map(mx, my)); }
 
+	a_string touch_hint;
+	const char* target_hint() {
+		if (targeting) {
+			switch (pending_targ) {
+			case T_ATTACK: return "Attack a target or tap ground to attack-move";
+			case T_MOVE: return "Choose a destination";
+			case T_PATROL: return "Choose patrol destination";
+			case T_GATHER: return "Choose a resource to gather";
+			case T_REPAIR: return "Choose a repair target";
+			case T_RALLY: return "Choose a rally point";
+			case T_UNLOAD: return "Choose where to unload";
+			case T_SPELL: return pending_spell_order == Orders::MedicHeal ? "Choose a unit to heal" :
+			                     pending_spell_unit ? "Choose a unit for this ability" : "Choose an ability target";
+			}
+		}
+		if (!pending_build) return "";
+		auto* type = pending_addon ? pending_addon : pending_build;
+		auto* builder = primary_selected();
+		touch_hint = unit_name(type->id);
+		if (!pending_land) {
+			touch_hint += format(" · %d minerals", type->mineral_cost);
+			if (type->gas_cost) touch_hint += format(" · %d gas", type->gas_cost);
+			if (builder) touch_hint += format(" · %s #%d", unit_name(builder->unit_type->id), (int)get_unit_id(builder).raw_value);
+		}
+		touch_hint += "\n";
+		int tx = 0, ty = 0;
+		if (touch_placement_ready) placement_tile(touch_placement_position, tx, ty);
+		if (!touch_placement_ready) touch_hint += "Tap to place";
+		else if (placement_valid(tx, ty)) touch_hint += "Ready to confirm";
+		else if (unit_is_refinery(type)) touch_hint += "Choose a free geyser";
+		else if (builder && !u_flying(builder) && !u_grounded_building(builder) && !is_reachable(builder, xy(tx * 32, ty * 32)))
+			touch_hint += "Builder cannot reach here";
+		else {
+			const char* reason = unit_race(type) == race_t::protoss ? "Check clearance and power" :
+			                     unit_race(type) == race_t::zerg ? "Check clearance and creep" : "Not enough clear space";
+			for (int y = ty; y < ty + pending_build->placement_size.y / 32; ++y) {
+				for (int x = tx; x < tx + pending_build->placement_size.x / 32; ++x) {
+					if (x >= (int)game_st.map_tile_width || y >= (int)game_st.map_tile_height) { reason = "Outside the map"; continue; }
+					auto& tile = st.tiles[y * game_st.map_tile_width + x];
+					if (tile.explored & (1 << my_player)) reason = "Explore this area first";
+					else if (tile.visible & (1 << my_player)) continue;
+					else if (tile.flags & (tile_t::flag_partially_walkable | tile_t::flag_unbuildable)) reason = "Unsuitable terrain";
+					else if (unit_race(type) != race_t::zerg && (tile.flags & tile_t::flag_has_creep)) reason = "Cannot build on creep";
+				}
+			}
+			touch_hint += reason;
+		}
+		return touch_hint.c_str();
+	}
+
 	void place_pending_at(xy map_position) {
 		int tx, ty;
 		placement_tile(map_position, tx, ty);
@@ -2485,6 +2639,23 @@ struct play_ui : ui_functions {
 		unit_t* builder = primary_selected();
 		Orders build_order = builder && unit_is(builder, UnitTypes::Protoss_Probe) ? Orders::PlaceProtossBuilding : builder && unit_is(builder, UnitTypes::Terran_SCV) ? Orders::PlaceBuilding : Orders::DroneStartBuild;
 		cmd_build(pending_land ? Orders::BuildingLand : build_order, pending_build, tx, ty);
+		if (touch_controls && !pending_land && builder && ut_worker(builder)) {
+			if (repeat_build) {
+				auto* next = nearest_worker(map_position, builder);
+				if (next) {
+					current_selection_clear();
+					current_selection_add(next);
+					touch_placement_ready = false;
+					return;
+				}
+				raise_error(a_string("No other idle builder available"));
+			}
+			if (!previous_selection.empty()) {
+				clear_pending();
+				finish_builder();
+				return;
+			}
+		}
 		clear_pending();   // one-shot; re-open the menu to place another
 	}
 
@@ -3316,7 +3487,7 @@ struct play_ui : ui_functions {
 		}
 		if (e.type == ev::type_mouse_button_down && e.button == 3) {
 			if (pending_build || targeting || menu) {   // cancel pending mode / submenu
-				clear_pending(); targeting = false; menu = 0; refresh_card();
+				cancel_action();
 				return true;
 			}
 			if (current_selection.empty()) return false;   // let base pan
@@ -3346,7 +3517,7 @@ struct play_ui : ui_functions {
 		if (e.type == ev::type_key_down && e.scancode == 41) {   // Escape
 			// First back out of any pending placement / target / submenu, as in the original.
 			if (pending_build || targeting || menu != 0) {
-				clear_pending(); targeting = false; menu = 0; refresh_card();
+				cancel_action();
 				return true;
 			}
 			// Nothing pending: Escape is the current card's Cancel hotkey.

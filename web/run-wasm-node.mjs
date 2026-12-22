@@ -12,9 +12,22 @@ import { sealCampaignSave, validateCampaignSave, verifyCampaignReplay } from './
 import { campaignPackMissions, readPlainMissionPack, auditScenario, scenarioSections } from './prepare-campaign.mjs';
 import { campaignVariants, resolveCampaignMission } from './campaign-variants.js';
 import { activateCommand, commandShortcuts } from './hotkeys.js';
+import { objectiveProgress } from './campaign-presentation.js';
 
 if (process.argv[2] === '--test-gameplay-ui') {
-  const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates } = await import('./gameplay-ui.js');
+  const goalEngine = {
+    openbw_mission_goal: () => 1,
+    openbw_mission_switch: () => false,
+  };
+  assert.deepEqual(objectiveProgress(goalEngine, 'terran01', 21, 2), [], 'Unexpected page shape stays read-only text');
+  assert.deepEqual(objectiveProgress(goalEngine, 'terran03', 8, 1), [], 'Survival is not complete while the timer runs');
+  assert.deepEqual(objectiveProgress(goalEngine, 'bwzerg05', 29, 3).slice(1), [null, null],
+    'Missing heroes are not defeated before the mission creates them');
+  goalEngine.openbw_mission_switch = index => index === 3;
+  assert.deepEqual(objectiveProgress(goalEngine, 'bwzerg05', 29, 3).slice(1),
+    [{count: 1, total: 1}, {count: 1, total: 1}]);
+  assert.deepEqual(objectiveProgress(goalEngine, 'terran01', 9, 3)[2], null, 'The new Raynor survival line stays unmarked');
+  const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates, validateDecks } = await import('./gameplay-ui.js');
   const compactOptions = { commands: 'contextual', layout: 'adaptive' };
   for (const cursor of [0, 3]) assert.equal(compactCommandsEnabled(compactOptions, true, cursor, '0\t0\t1'), true,
     'Hovering a unit must not change the command layout');
@@ -30,6 +43,13 @@ if (process.argv[2] === '--test-gameplay-ui') {
   const plan = createCompactCommands();
   const worker = [...base, row('gather'), row('repair'), row('build-menu'), row('advanced-menu')];
   const first = plan(worker, 'scv');
+  const layouts = validateDecks({'7': [row('repair').command, null, row('move').command]});
+  const custom = plan(worker, '7\t0\t1', false, 'attack', layouts);
+  assert.deepEqual(custom.primary.map(r => r?.command.split(':')[0] ?? null), ['repair', null, 'move', null]);
+  assert.deepEqual([...custom.primary.filter(Boolean), ...custom.secondary].map(r => r.command).sort(),
+    worker.map(r => r.command).sort(), 'Changing slots preserves access to every native action');
+  assert.throws(() => validateDecks({'7': [row('repair').command, row('repair').command, null]}));
+  assert.throws(() => validateDecks({'0': [row('repair').command, null, null]}));
   assert.equal(first.primary.length, 4, 'Workers use four fixed cells instead of a forced 3x3 card');
   assert.deepEqual(first.primary.map(row => row?.command.split(':')[0] ?? null), ['attack', 'build-menu', 'stop', null]);
   const moving = plan(worker.map(command => command.command.startsWith('stop:') ? row('stop') : command), 'scv');
@@ -446,7 +466,7 @@ if (process.argv[2] === '--test-lobby') {
     const hashes = { mapHash: 'a'.repeat(14), engineHash: 'b'.repeat(64), assetHashes: Array(3).fill('c'.repeat(14)) };
     const mpPrepared = { ...hashes };
     const mpLoadStates = Array.from({ length: 8 }, (_, player) => ({ ready: player < 3, phase: 'Loaded', percent: 100, stagePercent: 100, ...hashes }));
-    const field = () => ({ value: '1', disabled: false, checked: false, textContent: '', classList: { toggle() {} } });
+    const field = () => ({ value: '1', dataset: {}, disabled: false, checked: false, textContent: '', classList: { toggle() {} } });
     const fields = () => Array.from({ length: 8 }, field);
     const mp = { r: fields(), s: fields(), n: fields(), readyStates: fields(), loadLabels: fields(), loadBars: fields(), loadRetry: field(), ready: field(), start: field(), cancel: field(), giSpeed: field(), giPlayers: field(), expires: field() };
     const mpLink = { ready: () => true, sendControl: message => sent.push(message) };
@@ -1686,6 +1706,19 @@ function testCampaign() {
   assert.equal(x.openbw_frame(), beforeBriefing, 'Briefing cannot advance the world');
   x.openbw_mission_begin();
   for (let frame = 0; frame < 4; frame++) x.openbw_step();
+  if (['terran01', 'tutorial', 'bwzerg05'].includes(missionId)) {
+    const checksum = x.openbw_checksum();
+    const progress = objectiveProgress(x, missionId, x.openbw_mission_objective_id(), 3);
+    if (missionId === 'terran01') {
+      assert.deepEqual(progress, [{count: 0, total: 1}, {count: 0, total: 1}, {count: 5, total: 10}]);
+      assert.equal(x.openbw_mission_goal(0, 0, 0), -1, 'Defeat conditions cannot mark an objective complete');
+    } else if (missionId === 'tutorial') {
+      assert.deepEqual(progress, [{count: 1, total: 3}, {count: 0, total: 1}, {count: 0, total: 100}]);
+    } else {
+      assert.deepEqual(progress.slice(1), [null, null], 'Do not claim victory over unspawned heroes');
+    }
+    assert.equal(x.openbw_checksum(), checksum, 'Reading goal progress leaves the simulation unchanged');
+  }
   assert.equal(Number(read(x.openbw_resources()).split('\t')[0]), {tutorial: 150, terran01: 40, terran02: 200, terran03: 100, terran04: 0, terran05: 300, terran06: 75, terran07: 170, terran08: 250, terran09: 250, terran10: 500, zerg01: 200, zerg02: 300, zerg03: 150, zerg04: 250, zerg05: 0, zerg06: 250, zerg07: 800, zerg08: 350, zerg09: 750, zerg10: 1000, protoss01: 400, protoss02: 170, protoss03: 300, protoss04: 0, protoss05: 150, protoss06: 0, protoss07: 2500, protoss08: 70, protoss09: 1000, protoss10: 100, bwprotoss01: 0, bwprotoss02: 600, bwprotoss03: 250, bwprotoss04: 200, bwprotoss05: 0, bwprotoss06: 800, bwprotoss07: 200, bwprotoss08: 1000, bwterran01: 250, bwterran02: 0, bwterran03: 500, bwterran04: 200, bwterran05a: 150, bwterran05b: 250, bwterran06: 0, bwterran07: 0, bwterran08: 1500, bwzerg01: 0, bwzerg02: 0, bwzerg03: 750, bwzerg04: 10000, bwzerg05: 300, bwzerg06: 800, bwzerg07: 300, bwzerg08: 150, bwzerg09: 300, bwzergbonus: 0, bwzerg10: 500}[missionId.startsWith('bwzerg04') ? 'bwzerg04' : missionId], 'Preserve original mission minerals');
   if (missionId === 'bwterran05a' || missionId === 'bwterran05b') assert.equal(Number(read(x.openbw_resources()).split('\t')[1]), missionId.endsWith('a') ? 100 : 150, 'Preserve original variant gas');
   if (missionId === 'bwterran04') {

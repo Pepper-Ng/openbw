@@ -259,6 +259,43 @@ OPENBW_EXPORT(openbw_mission_countdown) int openbw_mission_countdown() {
 OPENBW_EXPORT(openbw_mission_objectives) const char* openbw_mission_objectives() {
 	return g_ui && g_ui->mission_objective_string ? g_ui->mission_string(g_ui->mission_objective_string).c_str() : "";
 }
+OPENBW_EXPORT(openbw_mission_objective_id) int openbw_mission_objective_id() {
+	return g_ui && g_ui->mission_mode ? g_ui->mission_objective_string : 0;
+}
+OPENBW_EXPORT(openbw_mission_switch) int openbw_mission_switch(int index) {
+	return g_ui && g_ui->mission_mode && index >= 0 && (size_t)index < g_ui->st.trigger_switches.size() &&
+	       g_ui->st.trigger_switches[index];
+}
+
+// Read the authored victory condition, never the execution state of a running trigger.
+// Only expose numeric totals for the player's own forces and stockpiles.
+OPENBW_EXPORT(openbw_mission_goal) int openbw_mission_goal(int record, int slot, int goal) {
+	if (!g_ui || !g_ui->mission_mode || record < 0 || (size_t)record >= g_ui->game_st.triggers.size()) return -1;
+	const auto& trigger = g_ui->game_st.triggers[record];
+	const int owner = g_ui->my_player;
+	if (!trigger.enabled[owner] && !trigger.enabled[17] && !trigger.enabled.at(17 + g_ui->st.players[owner].force)) return -1;
+	bool victory = false;
+	for (const auto& action : trigger.actions) {
+		if (!action.type) break;
+		if (action.type == 1 && !(action.flags & 2)) { victory = true; break; }
+	}
+	if (!victory || slot < 0 || (size_t)slot >= trigger.conditions.size()) return -1;
+	const auto& condition = trigger.conditions[slot];
+	if (!condition.type || (condition.flags & 2)) return -1;
+	const bool own = condition.group == owner || condition.group == 13;
+	if (own && condition.num_n == 0 && condition.count_n > 0) {
+		if (condition.type == 2) {
+			if (goal) return condition.count_n;
+			return g_ui->trigger_command_count(g_ui->st, owner, condition.group, condition.unit_id, true);
+		}
+		if (condition.type == 4 && (condition.extra_n == 0 || condition.extra_n == 1)) {
+			if (goal) return condition.count_n;
+			return condition.extra_n ? g_ui->st.current_gas[owner] : g_ui->st.current_minerals[owner];
+		}
+	}
+	if (condition.type != 2 && condition.type != 3 && condition.type != 11) return -1;
+	return goal ? 1 : g_ui->test_trigger_condition(condition, owner);
+}
 OPENBW_EXPORT(openbw_mission_next_scenario) int openbw_mission_next_scenario() {
 	return g_ui && g_ui->mission_mode ? g_ui->st.next_scenario[g_ui->my_player] : 0;
 }
@@ -367,6 +404,116 @@ OPENBW_EXPORT(openbw_minimap_right) void openbw_minimap_right(int enabled) {
 }
 OPENBW_EXPORT(openbw_center_selection) void openbw_center_selection() {
 	if (g_ui) g_ui->center_on_selection();
+}
+
+OPENBW_EXPORT(openbw_assist) void openbw_assist(int army, int repeat, int restore) {
+	if (!g_ui) return;
+	g_ui->prefer_army = army;
+	g_ui->repeat_build = repeat;
+	g_ui->restore_builder = restore;
+}
+OPENBW_EXPORT(openbw_touch_select) int openbw_touch_select(int action) {
+	return g_ui && g_ui->touch_select(action);
+}
+OPENBW_EXPORT(openbw_touch_box) void openbw_touch_box(int active) {
+	if (g_ui) g_ui->selecting_box = active;
+}
+OPENBW_EXPORT(openbw_target_hint) const char* openbw_target_hint() {
+	return g_ui ? g_ui->target_hint() : "";
+}
+OPENBW_EXPORT(openbw_placement_point) int openbw_placement_point(int axis) {
+	if (!g_ui) return 0;
+	if (axis == 2) return g_ui->view_width;
+	auto point = g_ui->touch_placement_position - g_ui->screen_pos;
+	return axis ? point.y : point.x;
+}
+OPENBW_EXPORT(openbw_activity) const char* openbw_activity(int group) {
+	static a_string text;
+	text.clear();
+	if (!g_ui || g_ui->spectator) return "";
+	if (group >= 0 && group < 10) {
+		for (auto uid : g_ui->groups[group]) {
+			auto* u = g_ui->get_unit(uid);
+			if (u && u->owner == g_ui->my_player && !g_ui->unit_dying(u))
+				text += format("%d\t%s\n", (int)u->unit_type->id, g_ui->unit_name(u->unit_type->id));
+		}
+	} else if (group == -1) {
+		for (auto* u : ptr(g_ui->st.player_units[g_ui->my_player])) {
+			if (g_ui->unit_dying(u) || u->build_queue.empty()) continue;
+			for (auto* item : u->build_queue)
+				text += format("%d\t%s\n", (int)item->id, g_ui->unit_name(item->id));
+		}
+	} else if (group == -2) {
+		for (auto pos : g_ui->attack_history) text += format("%d\t%d\n", pos.x, pos.y);
+	}
+	return text.c_str();
+}
+OPENBW_EXPORT(openbw_center_at) void openbw_center_at(int x, int y) {
+	if (g_ui && g_ui->is_in_map_bounds(xy(x,y))) g_ui->center_on(xy(x,y));
+}
+
+// Snap only empty taps, and only to our own visible selectable units.
+OPENBW_EXPORT(openbw_touch_snap) int openbw_touch_snap(int mx, int my, int radius) {
+	xy pos;
+	if (!g_ui || radius <= 0 || g_ui->minimap_point(mx, my, pos) ||
+	    g_ui->select_get_unit_at(g_ui->screen_to_map(mx, my))) return 0;
+	for (int r = 2; r <= std::min(radius, 48); r += 2) {
+		for (int x : {-r, 0, r}) for (int y : {-r, 0, r}) {
+			if ((!x && !y) || mx + x < 0 || my + y < 0 || mx + x >= g_ui->screen_width ||
+			    my + y >= g_ui->screen_height || g_ui->minimap_point(mx+x, my+y, pos)) continue;
+			auto* u = g_ui->select_get_unit_at(g_ui->screen_to_map(mx+x, my+y));
+			if (u && u->owner == g_ui->my_player && !g_ui->unit_hidden_by_fog(u) && g_ui->unit_can_be_selected(u))
+				return (x + 64) | ((y + 64) << 8);
+		}
+	}
+	return 0;
+}
+
+// 0: normal tap, 1: select, 2: order issued, 3: native smart order.
+OPENBW_EXPORT(openbw_touch_context) int openbw_touch_context(int mx, int my, int held, int queued,
+		int resume, int heal, int board, int follow, int resource, int mechanical) {
+	xy pos;
+	if (!g_ui || !g_ui->touch_controls || g_ui->paused || g_ui->spectator || g_ui->targeting ||
+	    g_ui->pending_build || g_ui->menu || g_ui->minimap_point(mx, my, pos)) return 0;
+	auto* unit = g_ui->primary_selected();
+	if (!unit || unit->owner != g_ui->my_player || g_ui->ut_building(unit)) return 0;
+	pos = g_ui->screen_to_map(mx, my);
+	auto* target = g_ui->select_get_unit_at(pos);
+	if (!target || unit == target || g_ui->unit_hidden_by_fog(target)) return 0;
+	const bool own = target->owner == g_ui->my_player;
+	auto issue = [&](Orders order, bool ground = false) {
+		if (!g_ui->unit_can_receive_order(unit, g_ui->get_order_type(order), g_ui->my_player)) return 1;
+		if (order == Orders::MedicHeal) g_ui->sync_subgroup();
+		else g_ui->sync_selection();
+		g_ui->cmd_order(order, pos, ground ? nullptr : target, queued);
+		g_ui->flash_target(target);
+		g_ui->play_unit_ack(unit, unit->unit_type->first_yes_sound, unit->unit_type->last_yes_sound);
+		return 2;
+	};
+	if (g_ui->ut_worker(unit) && (g_ui->unit_is_mineral_field(target) ||
+	    (own && g_ui->unit_is_refinery(target->unit_type) && g_ui->u_completed(target)))) {
+		if (resource == 2 && !held) return issue(Orders::Move, true);
+		return (resource != 0) != !!held ? 1 : 3;
+	}
+	if (!own) return 0;
+	if (g_ui->touch_repair_target(target)) {
+		if (g_ui->unit_provides_space(target) || !mechanical) return 0;
+		if (mechanical == 3) return held ? 1 : 3;
+		if (held) return 3;
+		return mechanical == 1 ? 1 : issue(Orders::Follow);
+	}
+	if (!g_ui->u_completed(target) && g_ui->ut_building(target) && g_ui->unit_is(unit, UnitTypes::Terran_SCV)
+	    && g_ui->unit_race(target) == race_t::terran) return !!resume != !!held ? 3 : 1;
+	if (g_ui->unit_is(unit, UnitTypes::Terran_Medic) && g_ui->medic_can_heal_target(unit, target)) {
+		if (!held && heal == 2) return issue(Orders::Follow);
+		if (!!heal == !!held) return 1;
+		if (!g_ui->selected_medic_can_heal(true)) { g_ui->raise_error(a_string("Not enough energy")); return 2; }
+		return issue(Orders::MedicHeal);
+	}
+	if (g_ui->unit_provides_space(target) && g_ui->unit_can_load_target(target, unit))
+		return !!board != !!held ? issue(Orders::EnterTransport) : 1;
+	if (!g_ui->ut_building(target) && follow) return held ? 1 : issue(Orders::Follow);
+	return 0;
 }
 
 // Only resolve ambiguous SCV taps. All other taps follow the normal input path.

@@ -94,6 +94,12 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 Touch screens use a dedicated HUD. In landscape, the mission list and launch panel sit side by side. In portrait, switch modes from the bottom bar. Open an Options category, then use the back arrow to edit other categories before applying changes. Tablets keep larger controls and side-by-side navigation.
 
 - Tap a friendly unit to select it. With a unit selected, tap ground, resources, or enemies for a contextual order.
+- **Options > Controls > Contextual actions** sets tap priorities for workers, Medics, boarding and following. Choose Assisted, Balanced or Explicit, then change individual actions. A hold uses the alternative. An explicit command takes priority over these rules.
+- **Options > Actions > Customize command layouts** edits each unit's adaptive contextual card. Pick a slot, then choose the command. Choosing a command twice swaps its positions. More contains the remaining orders. The options export includes these layouts.
+- Quick Actions includes **Army** (visible combat units, up to 12), **Builder** (nearest idle worker to the view center), **Follow** and **Deselect**. Drag the map to stop following. Tap outside the panel to close it without giving an order.
+- Tap a selection tile to isolate it, double-tap to keep matching units or hold to remove it. Tap a single selected tile to center the camera. Hold a numbered slot in Controls to assign a group. Tap twice to center. Pinned groups show health and unit count.
+- Queue and Inspect are mutually exclusive. Tap the active indicator to exit. The **Selection & building help** section offers a targeting radius, army priority, construction grid, magnifier and selection restoration after Builder. In solo play, you can select an idle worker on losing selection or repeat placement with a different idle worker. Confirm each placement separately.
+- **Options > HUD** sets the visible group count, production overview, briefing playback and optional solo camera jumps to attacks when idle. Controls lists recent attack locations.
 - Hold, then drag to box-select. Use two fingers to pan and pinch to zoom.
 - **Options > Actions** sets separate landscape and portrait button sizes. Small, Balanced and Large work with command scale and HUD size. Targets shrink to fit the available space down to 44 CSS pixels. **Command hand > Left** swaps commands and the minimap.
 - **Options > Controls** sets the SCV tap priority for damaged friendly mechanical units. Repair first is the default. Hold to board a damaged bunker or transport when possible. With Enter if possible, hold to repair instead. Select mode selects your own damaged unit; hold for repair. Explicit Repair remains available. Choose Attack, Repair, Gather or Move for the worker shortcut. Other actions stay in More.
@@ -138,8 +144,11 @@ The game menu opens separate views for Objectives, Save game, Controls and Game 
 
 ### Campaign progress and recovery
 
+Open **Saved games** for previews, resume, backup and deletion. Filter to the selected mission. **Mission intel** shows the recorded objective after the first briefing and the last win and best time after victory. These records stay in this browser, separate from saves and progress codes. Tap a voiced transcript line to replay it. **Skip watched** applies only after a briefing finishes and preserves restart confirmation.
+
 - Progress codes store numbered victories independently for each edition. Old six-character codes still work. Applying a code never removes victories. Codes do not contain saved games.
-- Briefings show a translucent dialog over a frozen battlefield. Play, pause, resume, advance to the next line or review the transcript. The in-game objective checklist is a personal reminder, not a simulation trigger.
+- Briefings show a translucent dialog over a frozen battlefield. Play, pause, resume, advance to the next line or review the transcript.
+- Objectives are read-only. A check means the corresponding mission condition is currently met. Counts reflect the original rules: Wasteland counts living, completed Marines, including your starting force. Losses can lower the count. Survival goals and goals without a verified link to a condition stay plain text. Loading a save recalculates these indicators from the restored game.
 - **Continue** restores the selected mission's autosave. The two preceding autosaves remain available under **Saved Games** as new checkpoints rotate in. A fresh start asks before replacing an existing autosave. Use a manual save to keep a checkpoint indefinitely.
 - Use F5 to quick save and Shift+F5 to quick load. F9 still opens objectives. Named manual slots and the per-mission quick save are separate from autosaves. Successful autosaves pulse the Settings disk twice unless disabled. Failures still show a message.
 - Use **Import and storage** to restore an exported JSON file to a manual slot. Importing does not unlock missions. Loading verifies game data, mission compatibility and replay results.
@@ -228,6 +237,8 @@ Set `OPENBW_BUNKER=1` with the prepared `terran03` mission to test SCV repair, e
 Set `OPENBW_ENGINE=firefox` or `OPENBW_ENGINE=webkit` to run compatible browser tests with that engine instead of Chromium. For two-client WebRTC coverage, run the signalling server with `WEB_ROOT` pointing at the local web directory, `HOST=127.0.0.1` and a free `PORT`. Set `OPENBW_URL` to this server and `OPENBW_MULTIPLAYER=1` for the test run.
 
 For browser regressions, serve the local build as described above. Use Python with Playwright and Chromium installed. The tests create isolated browser contexts and do not use your saved games. Set `OPENBW_URL` for another local port, `OPENBW_CHANNEL=msedge` for installed Edge, or `OPENBW_CAMPAIGN=1` to test saving and restoring a prepared `terran01` mission.
+
+Set `OPENBW_TOUCH_LONG=1` with Chromium or Edge to run the real-time Weave construction, training and group-control test. The campaign suite compares rendered attack buttons across objective states and screen rotations.
 
 ```sh
 python web/test_browser.py -v

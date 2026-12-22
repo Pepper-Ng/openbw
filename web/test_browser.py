@@ -431,6 +431,306 @@ class BrowserUI(unittest.TestCase):
         page.tap('#card [aria-label="Cancel"]')
         expect(page.locator('#card [aria-label="Build"]')).to_be_visible()
 
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_read_only_objectives(self):
+        page = self.open_page()
+        page.click("#campaign-start")
+        page.click("#briefing-begin")
+        page.wait_for_function("document.querySelector('#save-status').textContent.includes('Autosaved')")
+        page.keyboard.press("F9")
+        panel = page.locator("#mission-objectives-text")
+        expect(panel.locator(".objective-line")).to_have_count(3)
+        expect(panel.locator("input")).to_have_count(0)
+        expect(panel.locator(".objective-progress").last).to_have_text("5/10")
+        panel.locator(".objective-line").first.click()
+        page.keyboard.press("F9")
+        expect(panel).to_be_hidden()
+        page.keyboard.press("F9")
+        panel.locator(".objective-line").last.click()
+        page.keyboard.press("F5")
+        expect(page.locator("#save-status")).to_contain_text("Quick saved")
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.keyboard.press("Shift+F5")
+        expect(page.locator("#save-status")).to_contain_text("restored", timeout=15000)
+        page.keyboard.press("F9")
+        expect(panel.locator(".objective-progress").last).to_have_text("5/10")
+        expect(panel.locator(".met")).to_have_count(0)
+        expect(page.locator("#objective-update")).to_be_hidden()
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_pinned_details_cancel(self):
+        page = self.open_page(640, 360, True, touchFavorite="details")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        page.tap('#card [aria-label="Attack"]')
+        expect(page.locator("#touch-favorite")).to_be_disabled()
+        page.tap("#touch-favorite", force=True)
+        expect(page.locator("#active-mode")).to_be_hidden()
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Attack"]')).to_be_visible()
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        page.tap("#touch-favorite")
+        expect(page.locator("#active-mode")).to_contain_text("Inspect")
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator("#active-mode")).to_be_hidden()
+        expect(page.locator('#card [aria-label="Build"]')).to_be_visible()
+        page.tap('#card [aria-label="Build"]')
+        page.tap('#card [aria-label="Supply Depot"]')
+        expect(page.locator("#touch-favorite")).to_be_disabled()
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Build"]')).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("OPENBW_BUNKER"), "Requires timed terran03 mission")
+    def test_large_timed_hud(self):
+        for hand, placement in [("right", "right"), ("left", "right"), ("right", "toolbar")]:
+            with self.subTest(hand=hand, placement=placement):
+                page = self.open_page(568, 320, True, sound="pinned", fullscreen="pinned", touchFavorite="army",
+                                      scale=150, commandScale="130", minimap=200, hand=hand, objectiveButton=placement)
+                page.goto(BASE + "?campaign-debug=1&mission=terran03&autostart=1")
+                page.tap("#briefing-begin")
+                page.wait_for_selector("#mission-countdown")
+                page.tap("#touch-favorite")
+                attack = page.locator('#card [aria-label="Attack"]')
+                expect(attack).to_be_visible()
+                toggle = "#mission-objectives summary" if placement == "right" else "#touch-objectives"
+                for width, height in [(568, 320), (320, 568), (640, 360)]:
+                    page.set_viewport_size({"width": width, "height": height})
+                    page.wait_for_timeout(250)
+                    before = attack.bounding_box()
+                    page.tap(toggle)
+                    expect(page.locator("#mission-objectives-text")).to_be_visible()
+                    page.wait_for_timeout(200)
+                    self.assertEqual(attack.bounding_box(), before)
+                    self.assert_touch_targets(page, "#card button,#topbar button,#mission-objectives summary,#wires canvas")
+                    self.assertTrue(page.locator("#card .cmd .lbl").evaluate_all(
+                        "labels => labels.every(el=>!el.offsetHeight || el.scrollHeight <= el.clientHeight + 1)"))
+                    self.assertTrue(page.evaluate("""() => {
+                      const panel = document.querySelector('#mission-objectives').getBoundingClientRect();
+                      return document.querySelector('#mission-objectives-text').clientHeight >= 28 &&
+                        [...document.querySelectorAll('#card button,#topbar button,#wires canvas,#mission-countdown,#resources')]
+                          .filter(el=>el.offsetHeight).every(el=>{
+                            const r = el.getBoundingClientRect();
+                            return r.bottom <= panel.top || panel.bottom <= r.top || r.right <= panel.left || panel.right <= r.left;
+                          });
+                    }"""))
+                    page.tap(toggle)
+                page.close()
+
+    def test_touch_modes(self):
+        page = self.open_page(640, 360, True)
+        page.tap("#mode-sandbox")
+        page.tap("#practice-options summary")
+        page.select_option("#solo-position", index=1)
+        page.tap("#start-game")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>5")
+        page.touchscreen.tap(272, 236)
+        page.wait_for_selector('#card [aria-label="Build"]')
+        page.tap("#touch-tools")
+        page.touchscreen.tap(440, 165)
+        expect(page.locator("#quick-panel")).to_be_hidden()
+        page.wait_for_timeout(400)
+        self.assertEqual(page.evaluate("window.__bw.x.openbw_idle_workers(0)"), 4)
+        page.tap("#touch-tools")
+        page.tap("#quick-queue")
+        expect(page.locator("#active-mode")).to_contain_text("Queue")
+        page.tap("#touch-tools")
+        page.tap("#quick-details")
+        expect(page.locator("#active-mode")).to_contain_text("Inspect")
+        expect(page.locator("#touch-queue")).to_have_attribute("aria-pressed", "false")
+        page.tap("#active-mode")
+        page.touchscreen.tap(440, 165)
+        page.wait_for_function("window.__bw.x.openbw_idle_workers(0)===3")
+        page.tap('#card [aria-label="Build"]')
+        expect(page.locator('#card [aria-label="Supply Depot"]')).to_be_visible()
+
+    def test_touch_fast_selection_and_repeat(self):
+        page = self.open_page(844, 390, True, repeatBuild="on", returnSelection="on", grid="on", lens="on")
+        tap = page.touchscreen.tap
+        page.tap("#mode-sandbox")
+        page.tap("#practice-options summary")
+        page.select_option("#solo-position", index=1)
+        page.tap("#practice-resources")
+        page.tap("#start-game")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>5")
+        tap(374, 251)
+        tap(374, 251)
+        tiles = page.locator("#wires canvas")
+        expect(tiles).to_have_count(4)
+        tiles.first.tap()
+        tap(322, 32)
+        page.wait_for_function("window.__bw.x.openbw_idle_workers(0)===3")
+        expect(tiles).to_have_count(1)
+        tap(422, 195)
+        expect(tiles).to_have_attribute("data-name", "Command Center")
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        page.tap('#card [aria-label="Supply Depot"]')
+        tap(498, 94)
+        expect(page.locator("#placement-lens")).to_be_visible()
+        expect(page.locator("#placement-grid")).to_be_visible()
+        worker = tiles.first.get_attribute("data-id")
+        page.tap('#card [aria-label="Confirm"]')
+        expect(page.locator('#card [aria-label="Confirm"]')).to_have_attribute("aria-disabled", "true")
+        self.assertNotEqual(worker, tiles.first.get_attribute("data-id"))
+        page.tap('#card [aria-label="Cancel"]')
+        expect(tiles).to_have_attribute("data-name", "Command Center")
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_follow_and_briefing_audio(self):
+        page = self.open_page(844, 390, True, briefingStart="play", armyPriority="on")
+        audio = page.evaluate("typeof AudioContext === 'function' || typeof webkitAudioContext === 'function'")
+        page.add_init_script("""if (window.AudioContext || window.webkitAudioContext)
+          window.AudioContext = class extends (window.AudioContext || window.webkitAudioContext) {
+            constructor(...args) { super(...args); window.testAudio = this; }
+        }""")
+        page.reload()
+        page.tap("#campaign-start")
+        page.wait_for_selector("#briefing-transcript:not([hidden])")
+        page.tap("#briefing-pause")
+        if audio:
+            page.wait_for_function("window.testAudio?.state==='suspended'")
+        page.tap("#briefing-transcript summary")
+        page.tap("#briefing-transcript button")
+        if audio:
+            page.wait_for_function("window.testAudio.state==='running'")
+        expect(page.locator("#briefing-state")).to_have_text("Paused")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw.x.openbw_frame()>4")
+        if audio:
+            page.wait_for_function("window.testAudio.state==='running'")
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        page.tap("#touch-tools")
+        page.tap("#quick-follow")
+        page.wait_for_timeout(250)
+        self.assertTrue(page.evaluate("[0,1].every(i=>window.__bw.x.openbw_camera(i)>=0)"))
+        page.evaluate(r"""() => {
+            const {x,memory}=window.__bw;
+            const buf=new Uint8Array(memory.buffer,x.openbw_debug_units());
+            const worker=new TextDecoder().decode(buf.subarray(0,buf.indexOf(0))).split('\n')
+                .map(r=>r.split('\t')).find(r=>r[1]==='SCV' && r[2]==='1');
+            x.openbw_debug_select(+worker[0],1);
+        }""")
+        expect(page.locator('#wires canvas[data-name="SCV"]')).to_have_count(1)
+        self.assertGreater(page.locator('#wires canvas[data-name="Marine"]').count(), 0)
+
+    def test_custom_deck(self):
+        page = self.open_page(390, 844, True)
+        page.tap("#start-navigation button")
+        page.tap("#tab-actions")
+        page.tap("#deck-editor summary")
+        page.locator("#deck-slots select").first.select_option(label="Repair")
+        page.tap("#options-apply")
+        page.reload()
+        page.tap("#mode-sandbox")
+        page.tap("#start-game")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>5")
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Repair"]')).to_be_visible()
+        page.tap('#card [aria-label="More"]')
+        expect(page.locator('#card [aria-label="Attack"]')).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_stable_touch_card(self):
+        page = self.open_page(568, 320, True)
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>5")
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        attack = page.locator('#card [aria-label="Attack"]')
+        expect(attack).to_be_visible()
+        for width, height in [(568, 320), (390, 844), (844, 390)]:
+            page.set_viewport_size({"width": width, "height": height})
+            with self.subTest(width=width):
+                page.wait_for_timeout(250)
+                bounds = attack.bounding_box()
+                # Compare rendered button pixels; isolate the live battlefield underneath.
+                style = "#screen { visibility:hidden !important }"
+                before = attack.screenshot(style=style, animations="disabled")
+                page.tap("#mission-objectives summary")
+                page.wait_for_timeout(250)
+                self.assertEqual(attack.bounding_box(), bounds)
+                self.assertTrue(attack.screenshot(style=style, animations="disabled") == before,
+                                "Opening objectives changed the pixels of the attack button")
+                page.tap("#mission-objectives summary")
+        tiles = page.locator("#wires canvas")
+        first = tiles.first
+        name = first.get_attribute("data-name")
+        matching = page.locator(f'#wires canvas[data-name="{name}"]').count()
+        first.tap()
+        first.tap()
+        expect(tiles).to_have_count(matching)
+
+    @unittest.skipUnless(os.getenv("OPENBW_TOUCH_LONG"), "Real-time training and construction")
+    def test_touch_playthrough(self):
+        page = self.open_page(844, 390, True, groups="pinned", production="on")
+        tap = page.touchscreen.tap
+        page.tap("#mode-sandbox")
+        page.tap("#practice-options summary")
+        page.select_option("#solo-position", index=1)
+        page.tap("#practice-resources")
+        page.tap("#start-game")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>5")
+        # Fixed Weave spawn. Read the engine to check results, never to issue orders.
+        tap(374, 251)
+        page.wait_for_selector('#card [aria-label="Build"]')
+        tap(322, 32)
+        page.wait_for_function("window.__bw.x.openbw_idle_workers(0)===3")
+        for building, x, y, idle in [("Supply Depot", 498, 94, 2), ("Barracks", 302, 311, 1)]:
+            page.tap("#touch-tools")
+            page.tap("#quick-worker")
+            page.tap(f'#card [aria-label="{building}"]')
+            tap(x, y)
+            page.tap('#card [aria-label="Confirm"][aria-disabled="false"]')
+            page.wait_for_function("idle => window.__bw.x.openbw_idle_workers(0)===idle", arg=idle)
+            page.wait_for_function(r"""name => {
+                const {x, memory} = window.__bw;
+                const buf = new Uint8Array(memory.buffer, x.openbw_debug_units());
+                return new TextDecoder().decode(buf.subarray(0, buf.indexOf(0))).includes(`\t${name}\t`);
+            }""", arg=building)
+        page.wait_for_function("window.__bw.x.openbw_idle_workers(0)>=3", timeout=100000)
+        tap(302, 311)
+        marine = '#card [aria-label="Marine"]'
+        page.wait_for_selector(marine)
+        page.tap(marine)
+        page.tap(marine)
+        page.wait_for_selector("#play-shortcuts button:has-text('Training')")
+        page.wait_for_selector("#play-shortcuts button:has-text('Training')", state="hidden", timeout=60000)
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        expect(page.locator('#wires canvas[data-name="Marine"]')).to_have_count(2)
+        tap(225, 237)
+        page.tap("#touch-tools")
+        page.tap("#quick-groups")
+        slot = page.locator('[data-touch-group="1"]')
+        slot.scroll_into_view_if_needed()
+        slot.tap(trial=True)
+        group = slot.bounding_box()
+        self.assertIsNotNone(group)
+        assert group is not None
+        point = dict(x=group["x"] + group["width"]/2, y=group["y"] + group["height"]/2)
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+        page.wait_for_timeout(600)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_function("(window.__bw.x.openbw_group_info(1)&255)===2")
+        if page.locator("#settingsbtn").get_attribute("aria-expanded") == "true":
+            page.tap("#settings-close")
+        page.tap('#play-shortcuts button[aria-label^="Group 1:"]')
+        page.tap('#card [aria-label="Attack"]')
+        expect(page.locator("#target-hint")).to_contain_text("attack-move")
+        tap(176, 258)
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assert_touch_targets(page, "#card button,#topbar button")
+        page.tap('#card [aria-label="Stop"]')
+
     def test_mobile_construction(self):
         page = self.open_page(320, 568, True, workerAction="repair")
         page.tap("#mode-sandbox")
@@ -655,6 +955,7 @@ class BrowserUI(unittest.TestCase):
         page.click("#save-game")
         expect(page.locator("#save-status")).to_contain_text("Saved to slot")
         page.click("#campaign-menu")
+        page.click("#manage-saves")
         with page.expect_download() as download:
             page.locator('button[aria-label*="Export First base"]').click()
         other = self.open_page()
@@ -663,6 +964,7 @@ class BrowserUI(unittest.TestCase):
         expect(other.locator("#import-status")).to_contain_text("Import failed")
         other.set_input_files("#import-save", download.value.path())
         expect(other.locator("#import-status")).to_contain_text("Imported")
+        other.click("#manage-saves")
         other.locator('button[aria-label*="Resume First base"]').click()
         other.wait_for_function("document.querySelector('#save-status').textContent.includes('restored')")
 
@@ -721,6 +1023,7 @@ class BrowserUI(unittest.TestCase):
         page.click("#briefing-return")
         page.wait_for_selector("#campaign-resume")
         self.assertEqual(page.locator(".campaign-save-row").count(), 4)
+        page.click("#manage-saves")
         page.locator('button[aria-label*="Previous autosave"]').first.click()
         page.wait_for_function("document.querySelector('#save-status').textContent.includes('restored')")
 

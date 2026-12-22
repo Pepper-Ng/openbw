@@ -19,9 +19,10 @@ const DEV = BUILD.startsWith('__') || location.hostname === 'localhost' || locat
 const { createInterfaceOptions, createGameMenu, shortcuts } = await import('./ui-options.js?v=' + (DEV ? Date.now() : BUILD));
 const { renderIcons, setIcon, createMouseCapture, createHudTips } = await import('./ui-runtime.js?v=' + (DEV ? Date.now() : BUILD));
 const { createLoadingPanel } = await import('./loading.js?v=' + (DEV ? Date.now() : BUILD));
+const campaignUI = await import('./campaign-presentation.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPlayTools } = await import('./play-tools.js?v=' + (DEV ? Date.now() : BUILD));
 const { setupLibrary, setupLobbyChat } = await import('./setup-tools.js?v=' + (DEV ? Date.now() : BUILD));
-const { setupTouch, touchMessage } = await import('./touch.js?v=' + (DEV ? Date.now() : BUILD));
+const { setupTouch, touchMessage, createTouchModes, resolveTouchAction } = await import('./touch.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPortraitPlayer } = await import('./portraits.js?v=' + (DEV ? Date.now() : BUILD));
 const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates } = await import('./gameplay-ui.js?v=' + (DEV ? Date.now() : BUILD));
 const { classicCommandPage, classicEdgeScrollDirection, createClassicHud } = await import('./classic-hud.js?v=' + (DEV ? Date.now() : BUILD));
@@ -356,6 +357,7 @@ function wireInput(canvas, x) {
     if (preference !== 'auto') touch = preference === 'touch';
     if (touchControls === touch) return;
     touchControls = touch;
+    if (!touch) wireInput.modes?.reset();
     wireInput.touch = touch;
     x.openbw_set_touch_controls?.(touch ? 1 : 0);
   };
@@ -595,14 +597,19 @@ function wireInput(canvas, x) {
     while (bytes[end]) end++;
     return new TextDecoder().decode(bytes.subarray(pointer, end));
   };
-  wireInput.shortcuts = () => {
+  let shortcutCache;
+  wireInput.shortcuts = (card = readShortcutText(x.openbw_card())) => {
     const text = readShortcutText(x.openbw_shortcut_card());
-    const rows = shortcuts.commandShortcuts(text);
     const contextual = interfaceOptions.resolved.commands === 'contextual';
-    const visible = shortcuts.commandShortcuts(readShortcutText(x.openbw_card()))
+    if (shortcutCache?.text === text && shortcutCache.card === card && shortcutCache.contextual === contextual)
+      return shortcutCache.value;
+    const rows = shortcuts.commandShortcuts(text);
+    const visible = shortcuts.commandShortcuts(card)
       .filter(row => !contextual || (row.label !== 'Move' && !(row.label === 'Stop' && row.fields[2] === '0')))
       .map(row => row.command);
-    return { rows, visible, context: text.split('\n')[0] };
+    const value = { rows, visible, context: text.split('\n')[0] };
+    shortcutCache = {text, card, contextual, value};
+    return value;
   };
   const shortcutError = text => {
     const bytes = new TextEncoder().encode(text), pointer = x.openbw_in_ptr(bytes.length);
@@ -731,10 +738,14 @@ function wireInput(canvas, x) {
     const cardBounds = card.getBoundingClientRect();
     const mission = $('mission-hud'), objectives = $('mission-objectives-text');
     const missionBounds = mission.getBoundingClientRect();
+    const toolbar = $('topbar').getBoundingClientRect(), resources = $('resources').getBoundingClientRect();
+    const timer = $('mission-countdown').getBoundingClientRect();
+    const top = Math.max(resources.bottom, toolbar.bottom, timer.bottom) + 8;
     const touch = coarsePointer(), portrait = touch && innerWidth < innerHeight;
     const signature = [innerWidth, innerHeight, mapRight, mapLeft, mapTop, mapHeight, cardBounds.left,
-      cardBounds.width, cardBounds.height, status.offsetHeight, wires.offsetHeight, wires.childElementCount, heading?.offsetHeight,
-      missionBounds.top, missionBounds.width, missionBounds.height, $('resources').offsetHeight, $('topbar').offsetHeight,
+      cardBounds.top, cardBounds.width, cardBounds.height, status.offsetHeight, wires.offsetHeight, wires.childElementCount, heading?.offsetHeight,
+      missionBounds.top, missionBounds.width, missionBounds.height, resources.bottom, toolbar.right, toolbar.bottom, timer.bottom,
+      interfaceOptions.resolved.objectiveButton, interfaceOptions.resolved.objectives, $('mission-leaderboard').offsetHeight,
       card.className, card.closest('#hud') ? 1 : 0, $('mission-objectives').open].join(':');
     if (signature === lastHUDLayout) return;
     lastHUDLayout = signature;
@@ -746,17 +757,20 @@ function wireInput(canvas, x) {
     const above = touch && info && (portrait || gapRight - gapLeft < 96) && !document.body.classList.contains('touch-targeting');
     document.body.classList.toggle('stacked-selection', stacked);
     const count = wires.childElementCount;
-    const groupWidth = count > 1 && wires.parentElement === $('hud')
-      ? count * wires.firstElementChild.offsetWidth + (count - 1) * parseFloat(getComputedStyle(wires).columnGap)
-      : 0;
+    const group = count > 1 && wires.parentElement === $('hud');
+    const gap = group ? parseFloat(getComputedStyle(wires).columnGap) : 0;
+    const groupWidth = group ? count * wires.firstElementChild.offsetWidth + (count - 1) * gap : 0;
     const width = above ? canvasBounds.width - 16 : stacked ? Math.max(96, innerWidth - gapLeft - 8)
       : Math.max(96, Math.min(Math.max(360, groupWidth), Math.floor(gapRight - gapLeft)));
     const left = above ? canvasBounds.left + 8 : stacked ? gapLeft : Math.max(gapLeft, Math.min((innerWidth - width) / 2, gapRight - width));
     document.body.style.setProperty('--selection-left', `${Math.round(left)}px`);
     document.body.style.setProperty('--selection-width', `${Math.round(width)}px`);
     const single = touch && info && count === 1 && width >= 184 && !status.childElementCount;
-    const twoRows = touch && info && count > 1 && groupWidth > width && groupWidth <= 2 * width &&
-      innerHeight >= 320 && (portrait || innerHeight - missionBounds.bottom > 155);
+    const safeBottom = Math.max(8, innerHeight - mapTop - mapHeight, touch ? innerHeight - canvasBounds.bottom + 4 : 0);
+    const selectionBottom = above ? safeBottom + Math.max(mapHeight, cardBounds.height) + 5 : safeBottom;
+    const rowCapacity = groupWidth ? Math.floor((width + gap) / (wires.firstElementChild.offsetWidth + gap)) : 0;
+    const twoRows = touch && info && rowCapacity > 0 && count > rowCapacity && count <= 2 * rowCapacity &&
+      innerHeight - selectionBottom - top >= 2 * wires.firstElementChild.offsetHeight + status.offsetHeight + 44;
     document.body.classList.toggle('single-selection', single);
     document.body.classList.toggle('two-row-selection', twoRows);
     const statusHeight = status.offsetHeight, wireHeight = wires.offsetHeight;
@@ -764,8 +778,6 @@ function wireInput(canvas, x) {
     const statusGap = statusHeight ? 4 : 0, wireGap = wireHeight ? 4 : 0;
     const infoHeight = single ? Math.max(wireHeight, headingHeight)
       : info ? statusHeight + wireHeight + headingHeight + statusGap + wireGap : 0;
-    const safeBottom = Math.max(8, innerHeight - mapTop - mapHeight, touch ? innerHeight - canvasBounds.bottom + 4 : 0);
-    const selectionBottom = above ? safeBottom + Math.max(mapHeight, cardBounds.height) + 5 : safeBottom;
     document.body.style.setProperty('--selection-bottom', `${selectionBottom}px`);
     document.body.style.setProperty('--selection-wire-bottom', `${selectionBottom + statusHeight + statusGap}px`);
     document.body.style.setProperty('--selection-title-bottom', `${single ? selectionBottom : selectionBottom + statusHeight + statusGap + wireHeight + wireGap}px`);
@@ -773,23 +785,33 @@ function wireInput(canvas, x) {
     const raised = !strip && cardBounds.width && (stacked || leftPanel || (!touch && cardBounds.left < mapRight + 8));
     const bottom = raised ? safeBottom + Math.max(mapHeight, infoHeight) + 8 : safeBottom;
     document.body.style.setProperty('--hud-bottom', `${bottom}px`);
-    const top = Math.max($('resources').getBoundingClientRect().bottom, $('topbar').getBoundingClientRect().bottom) + 8;
-    const firstButton = card.querySelector('.cmd')?.getBoundingClientRect().height || 0;
     const selectionTop = innerHeight - selectionBottom - infoHeight;
+    document.body.style.setProperty('--map-height', `${Math.ceil(mapHeight)}px`);
+    document.body.style.setProperty('--touch-info-height', `${above ? infoHeight + 8 : 0}px`);
     if (touch) {
       document.body.style.setProperty('--objective-width', `${Math.ceil(missionBounds.width)}px`);
       const bottomLimit = Math.min(cardBounds.height ? cardBounds.top : innerHeight, info ? selectionTop : innerHeight, mapTop);
       const space = Math.floor(bottomLimit - top - 5);
       document.body.style.setProperty('--caption-space', `${Math.max(0, space)}px`);
+      // Reserve the same command space whether the objective tab is open or closed.
+      const onScreen = !mission.hidden && interfaceOptions.resolved.objectives !== 'menu';
+      const panelLeft = missionBounds.right - Math.min(270, innerWidth - 32);
+      const panelTop = Math.ceil(Math.max(resources.bottom, timer.bottom, toolbar.right + 4 > panelLeft ? toolbar.bottom : 0) + 8);
+      const summary = interfaceOptions.resolved.objectiveButton === 'right' ? 46 : 2;
+      const board = $('mission-leaderboard');
+      const boardHeight = board.hidden ? 0 : board.offsetHeight + 6;
+      const reserve = onScreen ? panelTop + summary + boardHeight + 41 : top;
+      document.body.style.setProperty('--hud-headroom', `${Math.max(top, reserve)}px`);
+      document.body.style.setProperty('--objective-top', `${panelTop}px`);
       const objectiveLimit = Math.min(
-        cardBounds.height && cardBounds.right > missionBounds.left ? cardBounds.top : innerHeight,
-        info && left + width > missionBounds.left ? selectionTop : innerHeight,
-        mirrored ? mapTop : innerHeight);
-      const summary = interfaceOptions.resolved.objectiveButton === 'right' ? 44 : 0;
-      document.body.style.setProperty('--objective-space', `${Math.floor(objectiveLimit - top - summary - 14)}px`);
+        cardBounds.height && cardBounds.right > panelLeft ? cardBounds.top : innerHeight,
+        info && left + width > panelLeft ? selectionTop : innerHeight,
+        mapRight > panelLeft ? mapTop : innerHeight);
+      const room = Math.floor(objectiveLimit - panelTop - summary - boardHeight - 5);
+      document.body.style.setProperty('--objective-space', `${Math.max(0, room)}px`);
+      return;
     }
-    document.body.style.setProperty('--map-height', `${Math.ceil(mapHeight)}px`);
-    document.body.style.setProperty('--touch-info-height', `${above ? infoHeight + 8 : 0}px`);
+    const firstButton = card.querySelector('.cmd')?.getBoundingClientRect().height || 0;
     const overlapsSelection = info && missionBounds.right > left && missionBounds.left < left + width;
     const ceiling = Math.min(innerHeight - bottom - firstButton - 16, overlapsSelection ? selectionTop - 8 : innerHeight);
     const dock = $('hud-objectives-dock').getBoundingClientRect();
@@ -802,6 +824,19 @@ function wireInput(canvas, x) {
     document.body.style.setProperty('--hud-headroom', `${Math.max(top, missionBottom + 8)}px`);
   }
   wireInput.updateHUDPlacement = updateHUDPlacement;
+  let layoutDirty = true;
+  const invalidateLayout = () => { layoutDirty = true; };
+  const layoutObserver = new ResizeObserver(invalidateLayout);
+  for (const id of ['screen','card','wires','status','resources','topbar','mission-hud','mission-objectives','mission-countdown','mission-leaderboard'])
+    layoutObserver.observe($(id));
+  interfaceOptions.subscribe(invalidateLayout);
+  $('mission-objectives').addEventListener('toggle', invalidateLayout);
+  wireInput.refreshLayout = () => {
+    if (!layoutDirty) return;
+    layoutDirty = false;
+    interfaceOptions.refreshHUD();
+    updateHUDPlacement();
+  };
   wireInput.updateMinimap = updateZoomButtons;
   const applyZoom = () => {
     zoomTimer = 0;
@@ -859,8 +894,7 @@ function wireInput(canvas, x) {
   const d2 = (ax, ay, bx, by) => (ax - bx) ** 2 + (ay - by) ** 2;
   let tt = null;
   let lastSelectionTap = null;
-  wireInput.queue = false;
-  wireInput.inspect = false;
+  const modes = wireInput.modes = createTouchModes();
   const park = () => x.openbw_mouse_move(-1, -1);
   const cameraPlacement = () => interfaceOptions.preferences.placement === 'camera' &&
     (x.openbw_placement_flags?.() & 3) === 1;
@@ -883,6 +917,7 @@ function wireInput(canvas, x) {
     if (!tt) return;
     clearTimeout(tt.timer);
     if (tt.mode === 'box') {
+      x.openbw_touch_box?.(0);
       x.openbw_mouse_button(0, 1, tt.x | 0, tt.y | 0, 1);
       x.openbw_render(performance.now());
     }
@@ -891,7 +926,7 @@ function wireInput(canvas, x) {
     park();
   };
   const tap = (button, px, py, clicks = 1) => {
-    x.openbw_key(wireInput.queue ? 1 : 0, 0, 225);
+    x.openbw_key(modes.queue ? 1 : 0, 0, 225);
     x.openbw_mouse_move(px | 0, py | 0);
     x.openbw_mouse_button(1, button, px | 0, py | 0, clicks);
     x.openbw_mouse_button(0, button, px | 0, py | 0, clicks);
@@ -908,16 +943,19 @@ function wireInput(canvas, x) {
       command.setAttribute('aria-expanded', 'false');
     }
   };
-  $('touch-queue').onclick = () => {
-    wireInput.queue = !wireInput.queue;
-    $('touch-queue').setAttribute('aria-pressed', String(wireInput.queue));
-  };
-  $('touch-info').onclick = () => {
-    wireInput.inspect = !wireInput.inspect;
-    $('touch-info').setAttribute('aria-pressed', String(wireInput.inspect));
-    clearInspect();
-  };
-  for (const button of document.querySelectorAll('[data-touch-group]')) {
+  const groupBar = document.querySelector('[data-touch-group]').parentElement;
+  for (let n = 4; n <= 10; n++) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.touchGroup = button.textContent = String(n % 10);
+    button.ariaLabel = `Group ${n % 10}`;
+    groupBar.append(button);
+  }
+  const groupButtons = [...groupBar.children];
+  const resizeGroups = prefs => groupButtons.forEach((button,i) => { button.hidden = i >= Number(prefs.groupCount); });
+  resizeGroups(interfaceOptions.resolved);
+  interfaceOptions.subscribe(resizeGroups);
+  for (const button of groupButtons) {
     let holdTimer = 0, assigned = false;
     const save = () => {
       assigned = true;
@@ -1020,7 +1058,8 @@ function wireInput(canvas, x) {
       clearTimeout(tt.timer);
       if (tt.armed) {
         tt.mode = 'box';
-        x.openbw_key(wireInput.queue ? 1 : 0, 0, 225);
+        x.openbw_touch_box?.(1);
+        x.openbw_key(modes.queue ? 1 : 0, 0, 225);
         x.openbw_mouse_move(tt.x0, tt.y0);
         x.openbw_mouse_button(1, 1, tt.x0, tt.y0, 1);
         x.openbw_mouse_move(px, py);
@@ -1047,7 +1086,7 @@ function wireInput(canvas, x) {
     const t = [...e.changedTouches].find((c) => c.identifier === tt.id);
     if (!t) return;
     clearTimeout(tt.timer);
-    const [px, py] = xy(t);
+    let [px, py] = xy(t);
     if (tt.mode === 'placement' || tt.mode === 'placement-pan') {
       lastSelectionTap = null;
       if (tt.mode === 'placement' || (!tt.moved && !tt.confirm)) previewPlacement(t);
@@ -1059,21 +1098,24 @@ function wireInput(canvas, x) {
       lastSelectionTap = null;
       x.openbw_mouse_button(0, 1, px, py, 1);
       x.openbw_render(performance.now());
+      x.openbw_touch_box?.(0);
       x.openbw_key(0, 0, 225);
     } else if (tt.mode === 'pending') {
       const cursor = x.openbw_cursor();
       const targeting = cursor === 1 || cursor === 2 || cursor === 4;
       const now = performance.now();
-      const scv = !targeting && touchControls && x.openbw_touch_scv?.(px | 0, py | 0,
-        ['repair', 'enter', 'select'].indexOf(interfaceOptions.resolved.scvTap), tt.armed, wireInput.queue);
-      const attackMove = !scv && !targeting && !tt.armed && touchControls &&
-        interfaceOptions.preferences.groundTap === 'attack-move' &&
-        x.openbw_touch_attack_move?.(px | 0, py | 0, wireInput.queue ? 1 : 0);
-      if (attackMove || scv === 2) {
+      const prefs = interfaceOptions.resolved;
+      if (!targeting && touchControls && !tt.armed && Number(prefs.radius)) {
+        const radius = Math.round(Number(prefs.radius) * canvas.width / canvas.getBoundingClientRect().width);
+        const snap = x.openbw_touch_snap?.(px,py,radius);
+        if (snap) { px += (snap & 255) - 64; py += (snap >> 8) - 64; }
+      }
+      const action = !targeting && touchControls && resolveTouchAction(x, prefs, px, py, tt.armed, modes.queue);
+      if (action === 2) {
         lastSelectionTap = null;
         x.openbw_render(now);
       } else {
-        const button = targeting || scv === 1 ? 1 : tt.armed ? 3 : !touchControls ? 1
+        const button = targeting || action === 1 ? 1 : action === 3 || tt.armed ? 3 : !touchControls ? 1
           : x.openbw_touch_button ? x.openbw_touch_button(px | 0, py | 0) : 1;
         const selectionTap = button === 1 && !targeting && !tt.armed;
         const doubleTap = selectionTap && lastSelectionTap && now - lastSelectionTap.time <= DOUBLE_TAP_MS
@@ -1146,6 +1188,7 @@ async function makeBotReplica(assets, moduleName, slots, botSlot, w, h) {
 // Bot-vs-bot spectate adds { spectate:true, bot:{slot,module}, bot2:{slot,module} }.
 async function boot(session) {
   loading.stage(0, 'Checking game files…');
+  const recordId = session.mission && resolveCampaignMission(session.mission.id, session.mission.variant).assetId;
   let briefingActive = !!session.mission;
   let sessionFailed = false;
   let missionTicks = 0;
@@ -1373,6 +1416,7 @@ async function boot(session) {
   const applyCommandPresentation = () => {
     const options = interfaceOptions.resolved;
     x.openbw_minimap_right?.(options.mirrored);
+    x.openbw_assist?.(options.armyPriority === 'on', !link && options.repeatBuild === 'on', options.returnSelection === 'on');
     x.openbw_view_settings?.(Number(options.edgeSpeed), ['selected', 'damaged', 'all'].indexOf(options.bars));
     x.openbw_set_command_presentation(options.commands === 'contextual' ? 1 : 2,
       options.buildings === 'strip' ? 1 : 2, options.unavailable === 'hide' ? 1 : 2);
@@ -1518,6 +1562,8 @@ async function boot(session) {
     const ptr = x.openbw_stats();
     const rows = (ptr ? readCString(ptr) : '').split('\n');
     const secs = Math.round((+(rows.shift() || '0\t0').split('\t')[1] || 0) / (session.mission ? 16 : 24));
+    const playerStats = rows.find(row => row.startsWith('1\t'))?.split('\t').map(Number);
+    campaignUI.presentResult(playerStats, secs, campaignDebug ? null : recordId, won);
     let html = '<tr><th>Player</th><th>Units</th><th>Buildings</th><th>Minerals</th><th>Gas</th><th>Score</th></tr>';
     for (const line of rows) {
       if (!line) continue;
@@ -1995,8 +2041,9 @@ async function boot(session) {
       return id >= 0 && soundChannels.some(record => record?.playing && record.speaker === id);
     },
     createPlayer: getPortraitPlayer });
-  const touchUI = setupTouch({options: interfaceOptions, engine: x, menu: gameMenu, enabled: coarsePointer,
-    inGame: () => !briefingActive && !gameOverShown && !sessionFailed, session});
+  const touchUI = setupTouch({options: interfaceOptions, engine: x, menu: gameMenu, enabled: coarsePointer, modes: wireInput.modes,
+    inGame: () => !briefingActive && !gameOverShown && !sessionFailed && !recovering, session,
+    read: readCString, notify: wireInput.shortcutError});
   classicHud.apply();
 
   const missionDecoder = new TextDecoder('windows-1252');
@@ -2016,27 +2063,11 @@ async function boot(session) {
     (interfaceOptions.preferences.objectives === 'menu'
       ? gameMenu.isOpen && gameMenu.page === 'objectives'
       : !gameMenu.isOpen && $('mission-objectives').open);
-  let lastObjectiveText = null;
+  const renderObjectives = campaignUI.createObjectivePanel($('mission-objectives-text'), x, recordId);
   const updateObjectives = text => {
-    const state = objectiveUpdates.update(text, { viewed: objectivesViewed(), recovering });
-    if (lastObjectiveText !== text) {
-      const container = $('mission-objectives-text');
-      const checked = new Set([...container.querySelectorAll('input:checked')].map(input => input.value));
-      lastObjectiveText = text;
-      container.replaceChildren();
-      for (const [index, line] of text.split('\n').entries()) {
-        if (index) container.append('\n');
-        if (!/^\s*[-•]\s+\S/.test(line)) { container.append(line); continue; }
-        const label = document.createElement('label');
-        const box = document.createElement('input');
-        box.type = 'checkbox';
-        box.value = line;
-        box.checked = checked.has(line);
-        label.title = 'Personal checklist only. Mission progress is tracked separately.';
-        label.append(box, line.replace(/^\s*[-•]\s+/, ''));
-        container.append(label);
-      }
-    }
+    const viewed = objectivesViewed();
+    const state = objectiveUpdates.update(text, { viewed, recovering });
+    renderObjectives(text, viewed);
     if (state.announce) {
       objectiveNoticeUntil = performance.now() + 5000;
       $('objective-update-announcement').replaceChildren(document.createTextNode('Objectives updated. Open Objectives to review.'));
@@ -2192,6 +2223,7 @@ async function boot(session) {
     briefingMovie.hidden = true;
     briefingIcon.hidden = unit === undefined;
     $('briefing-speaker').textContent = unit === undefined ? '' : narratorName(unit);
+    $('briefing-speaker-row').classList.toggle('transmitting', unit !== undefined && until > briefingClock);
     if (unit !== undefined) briefingIcon.src = iconURL(unit);
     portraitPlayer?.reset();
   }
@@ -2213,6 +2245,7 @@ async function boot(session) {
     briefingLast = now;
     while (briefingPlaying && briefingClock >= briefingUntil && briefingIndex < briefingActions.length) {
       const [type, text, sound, time, slot, amount, modifier, unit] = briefingActions[briefingIndex++];
+      $('briefing-progress').value = briefingIndex;
       if (type === 1) briefingUntil = briefingClock + Math.max(0, time);
       if (type === 2 || type === 8) playNarration(sound, type === 2 ? narrationChannel - 1 : narrationChannel);
       if (type === 3 || type === 8) {
@@ -2234,7 +2267,24 @@ async function boot(session) {
       if (type === 3 || type === 8) {
         const entry = document.createElement('p');
         const speaker = type === 8 ? $('briefing-speaker').textContent : '';
-        entry.textContent = (speaker ? `${speaker}: ` : '') + $('briefing-text').textContent;
+        const line = (speaker ? `${speaker}: ` : '') + $('briefing-text').textContent;
+        if (type === 8 && sound) {
+          const replay = document.createElement('button');
+          replay.type = 'button';
+          replay.textContent = `▶ ${line}`;
+          replay.onclick = () => {
+            stopNarration();
+            if (briefingPlaying) {
+              briefingPaused = true;
+              $('briefing-pause').textContent = 'Resume';
+              $('briefing-state').textContent = 'Paused';
+            }
+            ensureAudio();
+            if (audioCtx?.state === 'suspended') audioCtx.resume().catch(error => console.warn('Cannot replay audio', error));
+            playNarration(sound);
+          };
+          entry.append(replay);
+        } else entry.textContent = line;
         transcript.querySelector('div').append(entry);
         transcript.hidden = false;
       }
@@ -2245,6 +2295,7 @@ async function boot(session) {
       briefingTalkingUntil = 0;
       $('briefing-pause').hidden = $('briefing-advance').hidden = true;
       $('briefing-state').textContent = 'Complete';
+      if (!campaignDebug) campaignUI.updateRecord(recordId, {watched: true});
       $('briefing-play').querySelector('span').textContent = 'Replay Briefing';
     }
     renderBriefingPortrait();
@@ -2252,6 +2303,7 @@ async function boot(session) {
   if (session.mission) {
     const stream = readCString(x.openbw_mission_briefing()).trim();
     briefingActions = stream ? stream.split('\n').map(line => line.split('\t').map(Number)) : [];
+    $('briefing-progress').max = Math.max(1, briefingActions.length);
     $('briefing-skip-tutorial').hidden = session.mission.id !== 'tutorial' || briefingActions[0]?.[0] !== 9;
     $('briefing-skip-tutorial').onclick = () => {
       if (session.mission.id !== 'tutorial' || !briefingActive || $('briefing-skip-tutorial').hidden) { $('briefing-state').textContent = 'Skipping is not enabled for this briefing.'; return; }
@@ -2262,6 +2314,7 @@ async function boot(session) {
     $('briefing-title').textContent = session.mission.title;
     const objectives = briefingActions.find(action => action[0] === 4);
     if (objectives) $('briefing-objectives').textContent = missionString(objectives[1]);
+    if (objectives && !campaignDebug) campaignUI.updateRecord(recordId, {objective: $('briefing-objectives').textContent});
     briefing.oncancel = event => event.preventDefault();
     if (!session.resume) {
       briefing.hidden = false;
@@ -2281,7 +2334,9 @@ async function boot(session) {
       } while (briefingPlaying);
     };
     $('briefing-play').onclick = () => {
-      stopNarration(); ensureAudio();
+      stopNarration();
+      if (briefingPaused) pauseBriefing(false);
+      ensureAudio();
       briefingPaused = false;
       $('briefing-pause').textContent = 'Pause';
       $('briefing-pause').hidden = $('briefing-advance').hidden = false;
@@ -2290,13 +2345,16 @@ async function boot(session) {
       briefingPortraits.clear();
       showBriefingPortrait(undefined);
       briefingIndex = 0; briefingClock = 0; briefingUntil = 0; briefingLast = performance.now();
+      $('briefing-progress').value = 0;
       briefingPlaying = true;
       $('briefing-state').textContent = 'Playing';
       $('briefing-text').textContent = '';
     };
     $('briefing-begin').onclick = () => {
       if (session.restarting && !confirm('Restart this mission? The existing autosave will move into the rotating history. Save a manual copy first if you want to keep it.')) return;
-      stopNarration(); ensureAudio();
+      stopNarration();
+      if (briefingPaused) pauseBriefing(false);
+      ensureAudio();
       briefingPlaying = false; briefingActive = false;
       showBriefingPortrait(undefined);
       briefing.close();
@@ -2319,13 +2377,13 @@ async function boot(session) {
     const options = interfaceOptions.resolved;
     const strip = options.buildings === 'strip';
     const classic = classicHud.active;
-    const live = wireInput.shortcuts();
+    const live = wireInput.shortcuts(text);
     const cursor = x.openbw_cursor();
     const targeting = cursor === 1 || cursor === 2 || cursor === 4;
     const useCompact = compactCommandsEnabled(options, mobile, cursor, live.context);
     const pinMove = useCompact && options.groundTap === 'attack-move' && x.openbw_touch_attack_move_available?.() === 1;
     const compact = useCompact
-      ? compactCommands(live.rows.filter(row => !strip || !row.command.startsWith('advanced-menu:')), live.context, pinMove, options.workerAction) : null;
+      ? compactCommands(live.rows.filter(row => !strip || !row.command.startsWith('advanced-menu:')), live.context, pinMove, options.workerAction, options.layouts) : null;
     const selection = compact || classic ? readCString(x.openbw_wires()).split('\n').filter(Boolean).map(row => row.split('\t')[0]).join(',') : '';
     const context = compact ? `${live.context}|${selection}|${pinMove}` : '';
     if (context !== moreContext || !compact) moreCommands = false;
@@ -2351,15 +2409,14 @@ async function boot(session) {
       const buildMenu = title === 'Build' || title === 'Advanced Build';
       const canMove = commands.some(command => command[1] === 'Move');
       const hasDetails = commands.some(command => +command[4] || +command[5] || command[7] || command[8] || command[11]);
-      $('touch-queue').hidden = !canMove || buildMenu;
-      $('touch-info').hidden = targeting || !hasDetails;
+      wireInput.modes.update(!buildMenu && (canMove || (targeting && cursor !== 2)), !targeting && hasDetails);
       document.body.classList.toggle('touch-targeting', targeting);
-      if ($('touch-info').hidden && wireInput.inspect) {
-        wireInput.inspect = false;
-        $('touch-info').setAttribute('aria-pressed', 'false');
-      }
     }
-    if (!mobile) document.body.classList.remove('touch-targeting');
+    if (!mobile && lastTouchCard) {
+      wireInput.modes.update(false, false);
+      lastTouchCard = '';
+      document.body.classList.remove('touch-targeting');
+    }
     document.body.classList.toggle('touch-building-menu', strip &&
       ['Build', 'Advanced Build'].includes(text.split('\n')[0].split('\t')[0]));
     const presentation = mobile + '\n' + strip + '\n' + moreCommands + '\n' + context + '\n' + classic + ':' + classicPage + '\n' +
@@ -2505,7 +2562,8 @@ async function boot(session) {
   const playTools = createPlayTools(x, interfaceOptions, wireInput.shortcutError, index => {
     x.openbw_key(1, 48 + index, 0);
     x.openbw_key(0, 48 + index, 0);
-  }, session.mission ? 16 : 24);
+  }, session.mission ? 16 : 24, {read: readCString, iconURL, solo: !link && !session.spectate,
+    interactive: () => !gameMenu.isOpen && !interfaceOptions.open && !briefingActive && !recovering && !gameOverShown});
   wireInput.uiAction = id => {
     if (playTools.action(id)) return true;
     if (id === 'global:cancel') {
@@ -2567,7 +2625,8 @@ async function boot(session) {
       return;
     }
     if (coarsePointer() && cardEl.classList.contains('building-menu') && buildDragged && e.detail > 0) return;
-    if (coarsePointer() && wireInput.inspect) {
+    if (cmd.dataset.command.startsWith('back:')) wireInput.modes.reset();
+    if (coarsePointer() && wireInput.modes.inspect) {
       const expanded = !cmd.classList.contains('inspect');
       for (const command of cardEl.querySelectorAll('.cmd')) {
         command.classList.toggle('inspect', expanded && command === cmd);
@@ -2579,7 +2638,7 @@ async function boot(session) {
     if (!id) return;
     moreCommands = false;
     lastCard = '';
-    const queued = e.shiftKey || (coarsePointer() && wireInput.queue);
+    const queued = e.shiftKey || (coarsePointer() && wireInput.modes.queue);
     x.openbw_key(queued ? 1 : 0, 0, 225);
     if (shortcuts.activateCommand(x, id) < 0) {
       wireInput.shortcutError('Selected command is no longer available.');
@@ -2594,15 +2653,33 @@ async function boot(session) {
   // and mouseup eats the click — same lesson as the command card), while the HP tooltips
   // update in place every tick.
   const wiresEl = $('wires');
-  let lastWireSig = '';
+  let lastWireSig = '', lastWireText, wireTap;
+  function flushWireTap() {
+    if (!wireTap) return;
+    const {timer, tile, id} = wireTap;
+    clearTimeout(timer);
+    wireTap = null;
+    if (tile.isConnected && !gameMenu.isOpen && !interfaceOptions.open) x.openbw_select_wire(id, 0, 0);
+  }
+  window.addEventListener('pointerdown', event => {
+    if (wireTap && !wiresEl.contains(event.target)) flushWireTap();
+  }, true);
+  window.addEventListener('keydown', flushWireTap, true);
   const updateWires = () => {
     if (!x.openbw_wires) return;   // stale wasm module mid-dev: degrade, don't kill the loop
     const t = readCString(x.openbw_wires());
+    if (t === lastWireText) return;
+    lastWireText = t;
     // 64 = single selection's big wireframe, 32 = group tiles. Feature-detected: three wasm
     // modules share this JS, and an older module mid-dev must degrade, not kill the loop.
     const box = x.openbw_wire_box ? x.openbw_wire_box() : 32;
     const rows = t ? t.trim().split('\n').map((l) => l.split('\t')) : [];
     const sig = box + '|' + rows.map((r) => r[0] + ':' + r[4]).join(',');
+    const hp = rows.reduce((sum,r) => sum + Number(r[2]), 0);
+    const max = rows.reduce((sum,r) => sum + Number(r[3]), 0);
+    wiresEl.ariaLabel = `${rows.length} selected · ${hp}/${max} HP`;
+    wiresEl.dataset.health = max ? `${Math.round(100 * hp / max)}%` : '';
+    cardEl.style.setProperty('--group-health', `" · ${wiresEl.dataset.health}"`);
     if (sig !== lastWireSig) {
       lastWireSig = sig;
       wiresEl.innerHTML = '';
@@ -2621,7 +2698,33 @@ async function boot(session) {
         if (box === 64) c.className = 'big';   // padded background around the single big frame
         c.dataset.id = r[0];
         c.dataset.name = r[1];
+        c.tabIndex = 0;
+        c.setAttribute('role', 'button');
+        c.onkeydown = e => {
+          if (['Enter',' '].includes(e.key)) { e.preventDefault(); c.click(); }
+        };
+        let down, moved;
+        c.onpointerdown = e => {
+          down = {x:e.clientX, y:e.clientY, time:performance.now(), touch:e.pointerType === 'touch'};
+          moved = false;
+        };
+        c.onpointermove = e => {
+          if (down && Math.hypot(down.x-e.clientX,down.y-e.clientY) > 10) moved = true;
+        };
+        c.oncontextmenu = e => { if (coarsePointer()) e.preventDefault(); };
         c.onclick = e => {
+          if (e.detail && down?.touch && x.openbw_select_wire) {
+            if (moved) return;
+            const id = +c.dataset.id;
+            const same = wireTap?.id === id;
+            if (wireTap) clearTimeout(wireTap.timer);
+            wireTap = null;
+            if (performance.now() - down.time >= 450) x.openbw_select_wire(id, 1, 0);
+            else if (rows.length === 1) x.openbw_center_selection();
+            else if (same) x.openbw_select_wire(id, 0, 1);
+            else wireTap = {id, tile: c, timer: setTimeout(flushWireTap, 245)};
+            return;
+          }
           if (x.openbw_select_wire) x.openbw_select_wire(+c.dataset.id, e.shiftKey, e.ctrlKey || e.metaKey);
           else x.openbw_debug_select(+c.dataset.id, 0);
         };
@@ -2633,7 +2736,7 @@ async function boot(session) {
     for (let i = 0; i < rows.length && i < kids.length; i++) {
       const title = `${rows[i][1]} — HP ${rows[i][2]}/${rows[i][3]}`;
       if (kids[i].title === title) continue;
-      kids[i].title = title;
+      kids[i].title = kids[i].ariaLabel = title;
       kids[i].style.setProperty('--hp', `${Math.min(100, 100 * Number(rows[i][2]) / Math.max(1, Number(rows[i][3])))}%`);
     }
   };
@@ -2848,6 +2951,7 @@ async function boot(session) {
     }
     nextPresentation = limit ? Math.max(nextPresentation + 1000 / limit, start + 500 / limit) : start;
     wireInput.updateEdgeScrolling();
+    touchUI.beforeRender();
     x.openbw_render(start);
     const w = x.openbw_framebuffer_width(), h = x.openbw_framebuffer_height(), ptr = x.openbw_framebuffer();
     if (w && h && ptr) {
@@ -2860,6 +2964,7 @@ async function boot(session) {
     if (briefingActive) { requestAnimationFrame(frame); return; }
     updateCard();
     updateWires();
+    touchUI.frame(start, x.openbw_cursor());
     updateStatus();
     updateResources();
     if (!briefingActive) classicHud.render(localOrder);
@@ -2868,8 +2973,7 @@ async function boot(session) {
     updateCursor();
     updateCursorOverlay();
     updateMissionHud();
-    interfaceOptions.refreshHUD();
-    wireInput.updateHUDPlacement();
+    wireInput.refreshLayout();
     playTools.frame(start);
     requestAnimationFrame(frame);
   }
@@ -3051,6 +3155,12 @@ async function boot(session) {
     history.replaceState(null, '', address);
   }
   touchUI.syncWake();
+  if (briefingActive && !session.resume) {
+    const mode = interfaceOptions.resolved.briefingStart;
+    if (mode === 'skip' && !session.restarting && !campaignDebug && campaignUI.missionRecord(recordId).watched)
+      $('briefing-begin').click();
+    else if (mode === 'play') $('briefing-play').click();
+  }
   requestAnimationFrame(frame);
 }
 
@@ -3364,7 +3474,7 @@ function selectGameMode(campaign, multiplayer = false) {
   $('extra-slots').hidden = campaign || multiplayer || curMap().starts <= 2;
   $('map-row').hidden = $('map-info').hidden = campaign;
   $('load-wrap').hidden = multiplayer;
-  for (const id of ['slots', 'spectate-row', 'lobby-hint', 'sandbox-start', 'sandbox-library', 'practice-options']) $(id).hidden = campaign || multiplayer;
+  for (const id of ['slots', 'spectate-row', 'lobby-hint', 'sandbox-start', 'terrain-panel', 'sandbox-library', 'practice-options']) $(id).hidden = campaign || multiplayer;
   if (campaign) loadSelectedMission();
 }
 function loadSelectedMission() {
@@ -3396,6 +3506,7 @@ function loadSelectedMission() {
   try { selection = campaignSelectedAsset(missionId); }
   catch (error) { $('mission-size').textContent = error.message; $('campaign-start').disabled = true; return; }
   if (selection.label) $('campaign-selected-name').textContent += ` (${selection.label})`;
+  campaignUI.describeMission(missionId, selection.assetId, $('campaign-selected-name').textContent);
   fetch(`data/campaign/${selection.assetId}.json`).then(response => {
     if (!response.ok) throw new Error('Mission download unavailable.');
     return response.json();
@@ -3522,6 +3633,7 @@ async function refreshCampaignSaves(mission) {
     const storage = await campaignSaves();
     const summaries = await storage.listCampaignSaves();
     if ($('mission-select').value !== mission) return;
+    campaignUI.presentSaves(mission, summaries);
     const autosave = summaries.find(save => save.key === `auto:${mission}`);
     const latest = summaries.find(save => save.key.startsWith('auto:') && campaignUnlocked(save.mission));
     if (latest && latest !== autosave) {
@@ -3539,6 +3651,7 @@ async function refreshCampaignSaves(mission) {
     const heading = document.createElement('h3'); heading.textContent = 'Saved Games'; container.append(heading);
     for (const save of summaries) {
       const row = document.createElement('div'); row.className = 'campaign-save-row';
+      row.dataset.mission = save.mission;
       const label = document.createElement('div');
       if (save.thumbnail) {
         const preview = document.createElement('img');
@@ -3570,6 +3683,7 @@ async function refreshCampaignSaves(mission) {
       row.append(label, resume, backup, remove); container.append(row);
     }
     renderIcons(container);
+    $('filter-saves').onchange();
   } catch (error) { $('mission-size').textContent = `Saved games unavailable: ${error.message}`; }
 }
 $('import-save').onchange = async event => {
@@ -3716,6 +3830,7 @@ $('campaign-start').onclick = async () => {
     address.searchParams.set('autostart', '1');
     history.replaceState(null, '', address);
     $('controls').style.display = 'none';
+    $('load-dossier').hidden = false;
     await boot({ mission: campaignManifest, resume, autoRevision, restarting: !!autoRevision && !resume,
       signal: campaignDownload.signal, slots: [{ slot: campaignManifest.humanSlot, race: campaignManifest.race }], mySlot: campaignManifest.humanSlot });
   } catch (error) { campaignFailure(error, recoveryKey); }
@@ -4069,6 +4184,7 @@ function mpUpdateLobby() {
     mp.s[index].hidden = index >= mpCapacity;
     mp.s[index].classList.toggle('open', !member);
     mp.s[index].classList.toggle('you', index === mpPlayer);
+    mp.s[index].dataset.state = !member ? 'empty' : !member.connected ? 'connecting' : mpReadyFlags[index] ? 'ready' : 'waiting';
     mp.n[index].textContent = member ? (index === 0 ? 'Host' : `Player ${index + 1}`) + (index === mpPlayer ? ' (you)' : '') : 'Open';
     mp.r[index].disabled = !member || index !== mpPlayer || !mpConnected || mpLocked || mpReadyFlags[index];
     mp.r[index].ariaLabel = index === mpPlayer ? 'Your race' : `Player ${index + 1} race`;
