@@ -21,6 +21,7 @@ const { renderIcons, setIcon, createMouseCapture, createHudTips } = await import
 const { createLoadingPanel } = await import('./loading.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPlayTools } = await import('./play-tools.js?v=' + (DEV ? Date.now() : BUILD));
 const { setupLibrary, setupLobbyChat } = await import('./setup-tools.js?v=' + (DEV ? Date.now() : BUILD));
+const { setupTouch, touchMessage } = await import('./touch.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPortraitPlayer } = await import('./portraits.js?v=' + (DEV ? Date.now() : BUILD));
 const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates } = await import('./gameplay-ui.js?v=' + (DEV ? Date.now() : BUILD));
 const { classicCommandPage, classicEdgeScrollDirection, createClassicHud } = await import('./classic-hud.js?v=' + (DEV ? Date.now() : BUILD));
@@ -708,9 +709,10 @@ function wireInput(canvas, x) {
     const scaleX = bounds.width / x.openbw_framebuffer_width();
     const scaleY = bounds.height / x.openbw_framebuffer_height();
     x.openbw_set_minimap_size(Math.round(interfaceOptions.minimapSize / scaleX));
-    const mapRight = x.openbw_minimap_bounds(0) + x.openbw_minimap_bounds(2);
+    const mapRight = 4 + x.openbw_minimap_bounds(2);
     const mapHeight = x.openbw_minimap_bounds(3);
-    document.body.style.setProperty('--minimap-edge', (bounds.left + mapRight * scaleX + 8) + 'px');
+    const inset = interfaceOptions.resolved.mirrored ? innerWidth - bounds.right : bounds.left;
+    document.body.style.setProperty('--minimap-edge', `${Math.ceil(inset + mapRight * scaleX + 8)}px`);
     document.body.style.setProperty('--touch-rows', mapHeight * scaleY >= 90 ? '2' : '1');
     updateHUDPlacement();
   };
@@ -719,7 +721,9 @@ function wireInput(canvas, x) {
     const canvasBounds = canvas.getBoundingClientRect();
     const scaleX = canvasBounds.width / x.openbw_framebuffer_width();
     const scaleY = canvasBounds.height / x.openbw_framebuffer_height();
+    const mirrored = interfaceOptions.resolved.mirrored;
     const mapRight = canvasBounds.left + (x.openbw_minimap_bounds(0) + x.openbw_minimap_bounds(2)) * scaleX;
+    const mapLeft = canvasBounds.left + x.openbw_minimap_bounds(0) * scaleX;
     const mapTop = canvasBounds.top + x.openbw_minimap_bounds(1) * scaleY;
     const mapHeight = x.openbw_minimap_bounds(3) * scaleY;
     const card = $('card'), status = $('status'), wires = $('wires');
@@ -727,41 +731,65 @@ function wireInput(canvas, x) {
     const cardBounds = card.getBoundingClientRect();
     const mission = $('mission-hud'), objectives = $('mission-objectives-text');
     const missionBounds = mission.getBoundingClientRect();
-    const signature = [innerWidth, innerHeight, mapRight, mapTop, mapHeight, cardBounds.left,
+    const touch = coarsePointer(), portrait = touch && innerWidth < innerHeight;
+    const signature = [innerWidth, innerHeight, mapRight, mapLeft, mapTop, mapHeight, cardBounds.left,
       cardBounds.width, cardBounds.height, status.offsetHeight, wires.offsetHeight, wires.childElementCount, heading?.offsetHeight,
-      missionBounds.top, missionBounds.height, $('resources').offsetHeight, $('topbar').offsetHeight,
+      missionBounds.top, missionBounds.width, missionBounds.height, $('resources').offsetHeight, $('topbar').offsetHeight,
       card.className, card.closest('#hud') ? 1 : 0, $('mission-objectives').open].join(':');
     if (signature === lastHUDLayout) return;
     lastHUDLayout = signature;
     const info = !!heading && !!card.closest('#hud') && !card.classList.contains('building-menu');
     const leftPanel = document.body.dataset.panelSide === 'left';
-    const gapLeft = mapRight + 8, gapRight = leftPanel ? innerWidth - 8 : cardBounds.left - 8;
-    const stacked = info && gapRight - gapLeft < (innerWidth > innerHeight ? 96 : 160);
+    const gapLeft = mirrored ? cardBounds.right + 8 : mapRight + 8;
+    const gapRight = mirrored ? mapLeft - 8 : leftPanel ? innerWidth - 8 : cardBounds.left - 8;
+    const stacked = info && !touch && gapRight - gapLeft < (innerWidth > innerHeight ? 96 : 160);
+    const above = touch && info && (portrait || gapRight - gapLeft < 96) && !document.body.classList.contains('touch-targeting');
     document.body.classList.toggle('stacked-selection', stacked);
     const count = wires.childElementCount;
     const groupWidth = count > 1 && wires.parentElement === $('hud')
       ? count * wires.firstElementChild.offsetWidth + (count - 1) * parseFloat(getComputedStyle(wires).columnGap)
       : 0;
-    const width = stacked ? Math.max(96, innerWidth - gapLeft - 8)
+    const width = above ? canvasBounds.width - 16 : stacked ? Math.max(96, innerWidth - gapLeft - 8)
       : Math.max(96, Math.min(Math.max(360, groupWidth), Math.floor(gapRight - gapLeft)));
-    const left = stacked ? gapLeft : Math.max(gapLeft, Math.min((innerWidth - width) / 2, gapRight - width));
+    const left = above ? canvasBounds.left + 8 : stacked ? gapLeft : Math.max(gapLeft, Math.min((innerWidth - width) / 2, gapRight - width));
     document.body.style.setProperty('--selection-left', `${Math.round(left)}px`);
     document.body.style.setProperty('--selection-width', `${Math.round(width)}px`);
+    const single = touch && info && count === 1 && width >= 184 && !status.childElementCount;
+    const twoRows = touch && info && count > 1 && groupWidth > width && groupWidth <= 2 * width &&
+      innerHeight >= 320 && (portrait || innerHeight - missionBounds.bottom > 155);
+    document.body.classList.toggle('single-selection', single);
+    document.body.classList.toggle('two-row-selection', twoRows);
     const statusHeight = status.offsetHeight, wireHeight = wires.offsetHeight;
     const headingHeight = heading?.offsetHeight || 0;
     const statusGap = statusHeight ? 4 : 0, wireGap = wireHeight ? 4 : 0;
-    const infoHeight = info ? statusHeight + wireHeight + headingHeight + statusGap + wireGap : 0;
-    const safeBottom = Math.max(8, innerHeight - mapTop - mapHeight);
-    document.body.style.setProperty('--selection-bottom', `${safeBottom}px`);
-    document.body.style.setProperty('--selection-wire-bottom', `${safeBottom + statusHeight + statusGap}px`);
-    document.body.style.setProperty('--selection-title-bottom', `${safeBottom + statusHeight + statusGap + wireHeight + wireGap}px`);
+    const infoHeight = single ? Math.max(wireHeight, headingHeight)
+      : info ? statusHeight + wireHeight + headingHeight + statusGap + wireGap : 0;
+    const safeBottom = Math.max(8, innerHeight - mapTop - mapHeight, touch ? innerHeight - canvasBounds.bottom + 4 : 0);
+    const selectionBottom = above ? safeBottom + Math.max(mapHeight, cardBounds.height) + 5 : safeBottom;
+    document.body.style.setProperty('--selection-bottom', `${selectionBottom}px`);
+    document.body.style.setProperty('--selection-wire-bottom', `${selectionBottom + statusHeight + statusGap}px`);
+    document.body.style.setProperty('--selection-title-bottom', `${single ? selectionBottom : selectionBottom + statusHeight + statusGap + wireHeight + wireGap}px`);
     const strip = document.body.classList.contains('touch-building-menu');
-    const raised = !strip && cardBounds.width && (stacked || leftPanel || cardBounds.left < mapRight + 8);
+    const raised = !strip && cardBounds.width && (stacked || leftPanel || (!touch && cardBounds.left < mapRight + 8));
     const bottom = raised ? safeBottom + Math.max(mapHeight, infoHeight) + 8 : safeBottom;
     document.body.style.setProperty('--hud-bottom', `${bottom}px`);
     const top = Math.max($('resources').getBoundingClientRect().bottom, $('topbar').getBoundingClientRect().bottom) + 8;
     const firstButton = card.querySelector('.cmd')?.getBoundingClientRect().height || 0;
-    const selectionTop = innerHeight - safeBottom - infoHeight;
+    const selectionTop = innerHeight - selectionBottom - infoHeight;
+    if (touch) {
+      document.body.style.setProperty('--objective-width', `${Math.ceil(missionBounds.width)}px`);
+      const bottomLimit = Math.min(cardBounds.height ? cardBounds.top : innerHeight, info ? selectionTop : innerHeight, mapTop);
+      const space = Math.floor(bottomLimit - top - 5);
+      document.body.style.setProperty('--caption-space', `${Math.max(0, space)}px`);
+      const objectiveLimit = Math.min(
+        cardBounds.height && cardBounds.right > missionBounds.left ? cardBounds.top : innerHeight,
+        info && left + width > missionBounds.left ? selectionTop : innerHeight,
+        mirrored ? mapTop : innerHeight);
+      const summary = interfaceOptions.resolved.objectiveButton === 'right' ? 44 : 0;
+      document.body.style.setProperty('--objective-space', `${Math.floor(objectiveLimit - top - summary - 14)}px`);
+    }
+    document.body.style.setProperty('--map-height', `${Math.ceil(mapHeight)}px`);
+    document.body.style.setProperty('--touch-info-height', `${above ? infoHeight + 8 : 0}px`);
     const overlapsSelection = info && missionBounds.right > left && missionBounds.left < left + width;
     const ceiling = Math.min(innerHeight - bottom - firstButton - 16, overlapsSelection ? selectionTop - 8 : innerHeight);
     const dock = $('hud-objectives-dock').getBoundingClientRect();
@@ -898,6 +926,7 @@ function wireInput(canvas, x) {
       x.openbw_render(performance.now());
       x.openbw_key(0, 0, 224);
       button.classList.add('saved');
+      if (interfaceOptions.resolved.haptics === 'on') navigator.vibrate?.(20);
       setTimeout(() => button.classList.remove('saved'), 800);
     };
     button.addEventListener('pointerdown', (event) => {
@@ -1035,14 +1064,16 @@ function wireInput(canvas, x) {
       const cursor = x.openbw_cursor();
       const targeting = cursor === 1 || cursor === 2 || cursor === 4;
       const now = performance.now();
-      const attackMove = !targeting && !tt.armed && touchControls &&
+      const scv = !targeting && touchControls && x.openbw_touch_scv?.(px | 0, py | 0,
+        ['repair', 'enter', 'select'].indexOf(interfaceOptions.resolved.scvTap), tt.armed, wireInput.queue);
+      const attackMove = !scv && !targeting && !tt.armed && touchControls &&
         interfaceOptions.preferences.groundTap === 'attack-move' &&
         x.openbw_touch_attack_move?.(px | 0, py | 0, wireInput.queue ? 1 : 0);
-      if (attackMove) {
+      if (attackMove || scv === 2) {
         lastSelectionTap = null;
         x.openbw_render(now);
       } else {
-        const button = targeting ? 1 : tt.armed ? 3 : !touchControls ? 1
+        const button = targeting || scv === 1 ? 1 : tt.armed ? 3 : !touchControls ? 1
           : x.openbw_touch_button ? x.openbw_touch_button(px | 0, py | 0) : 1;
         const selectionTap = button === 1 && !targeting && !tt.armed;
         const doubleTap = selectionTap && lastSelectionTap && now - lastSelectionTap.time <= DOUBLE_TAP_MS
@@ -1341,6 +1372,7 @@ async function boot(session) {
   }
   const applyCommandPresentation = () => {
     const options = interfaceOptions.resolved;
+    x.openbw_minimap_right?.(options.mirrored);
     x.openbw_view_settings?.(Number(options.edgeSpeed), ['selected', 'damaged', 'all'].indexOf(options.bars));
     x.openbw_set_command_presentation(options.commands === 'contextual' ? 1 : 2,
       options.buildings === 'strip' ? 1 : 2, options.unavailable === 'hide' ? 1 : 2);
@@ -1465,6 +1497,8 @@ async function boot(session) {
     wireInput.capture.release();
     wireInput.tips.hide();
     gameOverShown = true;
+    touchUI.showHud();
+    touchUI.syncWake();
     $('go-progress').textContent = session.mission && won ? `Mission ${playingTitle} complete.` : playingContext;
     if (session.mission) {
       stopNarration();
@@ -1961,6 +1995,8 @@ async function boot(session) {
       return id >= 0 && soundChannels.some(record => record?.playing && record.speaker === id);
     },
     createPlayer: getPortraitPlayer });
+  const touchUI = setupTouch({options: interfaceOptions, engine: x, menu: gameMenu, enabled: coarsePointer,
+    inGame: () => !briefingActive && !gameOverShown && !sessionFailed, session});
   classicHud.apply();
 
   const missionDecoder = new TextDecoder('windows-1252');
@@ -1997,7 +2033,7 @@ async function boot(session) {
         box.value = line;
         box.checked = checked.has(line);
         label.title = 'Personal checklist only. Mission progress is tracked separately.';
-        label.append(box, line);
+        label.append(box, line.replace(/^\s*[-•]\s+/, ''));
         container.append(label);
       }
     }
@@ -2011,6 +2047,7 @@ async function boot(session) {
     $('settingsbtn').classList.toggle('objectives-unread', state.unread && inMenu);
     $('menu-objectives').classList.toggle('objectives-unread', state.unread);
     $('objective-unread-badge').hidden = !state.unread;
+    $('touch-objectives').classList.toggle('objectives-unread', state.unread);
     if (state.unread && inMenu) $('settingsbtn').setAttribute('aria-describedby', 'objective-update-announcement');
     else $('settingsbtn').removeAttribute('aria-describedby');
   };
@@ -2042,10 +2079,20 @@ async function boot(session) {
       lastMissionSequence = sequence;
       if (type === 7 || type === 8) playNarration(sound, type === 8 ? narrationChannel - 1 : narrationChannel);
       if (!recovering && (type === 7 || type === 9)) {
-        $('mission-caption-text').textContent = missionString(text);
+        const original = missionString(text);
+        const message = coarsePointer() ? touchMessage(original) : { text: original, tip: false };
+        const speaker = type === 7 ? narratorName(unit) : message.tip ? 'Tip' : '';
+        const log = $('mission-log');
+        if (!log.childElementCount) log.replaceChildren();
+        const entry = document.createElement('p');
+        entry.textContent = (speaker ? `${speaker}: ` : '') + message.text;
+        log.append(entry);
+        if (log.childElementCount > 60) log.firstElementChild.remove();
+        if (message.tip && interfaceOptions.resolved.tips === 'off') continue;
+        $('mission-caption-text').textContent = message.text;
         $('mission-caption-text').scrollTop = 0;
         $('mission-caption').scrollTop = 0;
-        $('mission-caption-speaker').textContent = type === 7 ? narratorName(unit) : '';
+        $('mission-caption-speaker').textContent = speaker;
         $('mission-caption').hidden = false;
         const duration = type === 7 ? x.openbw_mission_transmission_time(time, adjustment, modifier) : 7000;
         captionUntil = missionTicks + Math.ceil(Math.max(3000, duration) / 42);
@@ -2072,6 +2119,10 @@ async function boot(session) {
     }
     if (missionTicks >= captionUntil) $('mission-caption').hidden = true;
     const caption = $('mission-caption');
+    if (coarsePointer()) {
+      if (interfaceOptions.resolved.dialogue === 'audio') caption.hidden = true;
+      return;
+    }
     if (!caption.hidden) {
       const signature = [innerWidth, innerHeight, captionUntil, $('mission-hud').offsetHeight,
         $('topbar').offsetHeight, $('resources').offsetHeight, $('hud').offsetHeight,
@@ -2167,6 +2218,7 @@ async function boot(session) {
       if (type === 3 || type === 8) {
         $('briefing-text').textContent = missionString(text);
         $('briefing-text').scrollTop = 0;
+        $('briefing-body').scrollTop = 0;
       }
       if (type === 4) $('briefing-objectives').textContent = missionString(text);
       if (type === 5) { briefingPortraits.set(slot, unit); showBriefingPortrait(slot); }
@@ -2273,7 +2325,7 @@ async function boot(session) {
     const useCompact = compactCommandsEnabled(options, mobile, cursor, live.context);
     const pinMove = useCompact && options.groundTap === 'attack-move' && x.openbw_touch_attack_move_available?.() === 1;
     const compact = useCompact
-      ? compactCommands(live.rows.filter(row => !strip || !row.command.startsWith('advanced-menu:')), live.context, pinMove) : null;
+      ? compactCommands(live.rows.filter(row => !strip || !row.command.startsWith('advanced-menu:')), live.context, pinMove, options.workerAction) : null;
     const selection = compact || classic ? readCString(x.openbw_wires()).split('\n').filter(Boolean).map(row => row.split('\t')[0]).join(',') : '';
     const context = compact ? `${live.context}|${selection}|${pinMove}` : '';
     if (context !== moreContext || !compact) moreCommands = false;
@@ -2285,11 +2337,12 @@ async function boot(session) {
     cardEl.classList.toggle('compact-more', !!compact && moreCommands);
     document.body.classList.toggle('compact-commands', !!compact);
     if (compact) {
-      const columns = compact.primary.length === 4 ? 2 : innerWidth > innerHeight || innerHeight < 430 ? 3 : 2;
+      const columns = compact.primary.length === 4 ? 2 : 3;
       document.body.style.setProperty('--compact-columns', columns);
       document.body.style.setProperty('--compact-rows', Math.ceil(compact.primary.length / columns));
     }
     const touchCard = text + '\n' + cursor;
+    document.body.classList.toggle('touch-placing', mobile && cursor === 2);
     if (mobile && touchCard !== lastTouchCard) {
       lastTouchCard = touchCard;
       const rows = text.split('\n');
@@ -2348,6 +2401,7 @@ async function boot(session) {
     const t0 = lines[0].split('\t');
     cardEl.classList.toggle('building-menu', t0[0] === 'Build' || t0[0] === 'Advanced Build');
     let titleHtml = `<span class="title">${t0[0]}</span>`;
+    if (mobile && selection.split(',').length > 1) titleHtml += `<span class="stat">×${selection.split(',').length}</span>`;
     if (t0[1]) titleHtml += `<span class="stat">${t0[1]}</span>`;
     if (t0[2]) titleHtml += `<span class="stat">${t0[2]}</span>`;
     if (t0[3]) titleHtml += `<span class="fx">${t0[3]}</span>`;   // status effects (blind, parasite, …)
@@ -2376,6 +2430,7 @@ async function boot(session) {
         : f[10] === 'ui-back' || f[10] === 'ui-page-prev' ? '<i class="ico" data-lucide="arrow-left"></i>'
         : f[10] === 'ui-page-next' ? '<i class="ico" data-lucide="arrow-right"></i>'
         : mobile && f[1] === 'Confirm' ? '<i class="ico" data-lucide="check"></i>'
+        : mobile && f[1] === 'Cancel' ? '<i class="ico" data-lucide="x"></i>'
         : url ? `<img class="ico" src="${url}">` : '';
       const esc27 = f[0].charCodeAt(0) === 27;
       const dataKey = esc27 ? '&#27;' : f[0];
@@ -2416,6 +2471,7 @@ async function boot(session) {
     wireInput.tips.clearWithin(cardEl);
     cardEl.innerHTML = `<div class="card-heading">${titleHtml}</div><div class="command-grid">${html}</div>`;
     if (mobile || classic) renderIcons(cardEl);
+    if (mobile) touchUI.layoutBuildings();
     wireInput.refreshVirtualHover();
     if (strip && buildMenu) cardEl.querySelector('.command-grid').scrollLeft = scrollLeft;
     wireInput.updateHUDPlacement();
@@ -2994,6 +3050,7 @@ async function boot(session) {
     address.searchParams.delete('resume');
     history.replaceState(null, '', address);
   }
+  touchUI.syncWake();
   requestAnimationFrame(frame);
 }
 
@@ -3089,6 +3146,15 @@ function buildSlots() {
     opps.push(sel);
   }
   slotsBox._you = you; slotsBox._opps = opps;
+  const expand = $('extra-slots');
+  expand.hidden = m.starts <= 2 || !$('mp').hidden || !$('campaign-setup').hidden;
+  const setExpanded = value => {
+    slotsBox.classList.toggle('expanded', value);
+    expand.ariaExpanded = String(value);
+    expand.textContent = value ? 'Fewer slots' : `More slots (${m.starts - 2})`;
+  };
+  setExpanded(false);
+  expand.onclick = () => setExpanded(!slotsBox.classList.contains('expanded'));
   updateHint();
 }
 // addEventListener (not .onchange) so the multiplayer panel's own map handler coexists.
@@ -3107,6 +3173,7 @@ function restoreSetup(setup) {
   if (slot && Object.hasOwn(OPPONENTS, setup.bot)) {
     slot.value = setup.bot;
     slot.onchange();
+    if (setup.slot > 0) $('extra-slots').click();
   }
 }
 let savedSetup;
@@ -3281,6 +3348,10 @@ function campaignSelectedAsset(missionId, savedVariant) {
   return resolveCampaignMission(missionId, variant);
 }
 function selectGameMode(campaign, multiplayer = false) {
+  $('mp-host-confirm').hidden = true;
+  if (multiplayer) $('mp-setup').hidden = false;
+  $('controls').dataset.mode = campaign ? 'campaign' : multiplayer ? 'multiplayer' : 'sandbox';
+  $('overlay').scrollTop = 0;
   if (!campaign) probeMeleeMaps();
   const selected = campaign ? 'mode-campaign' : multiplayer ? 'mode-multiplayer' : 'mode-sandbox';
   for (const tab of $('play-modes').children) {
@@ -3290,16 +3361,21 @@ function selectGameMode(campaign, multiplayer = false) {
   $('campaign-setup').hidden = !campaign;
   $('overlay').classList.add('menu-mode');
   $('mp').hidden = !multiplayer;
+  $('extra-slots').hidden = campaign || multiplayer || curMap().starts <= 2;
   $('map-row').hidden = $('map-info').hidden = campaign;
   $('load-wrap').hidden = multiplayer;
   for (const id of ['slots', 'spectate-row', 'lobby-hint', 'sandbox-start', 'sandbox-library', 'practice-options']) $(id).hidden = campaign || multiplayer;
   if (campaign) loadSelectedMission();
 }
 function loadSelectedMission() {
+  for (const choice of $('edition-switch').children)
+    choice.ariaPressed = String(choice.dataset.edition === $('campaign-edition').value);
   for (const option of $('mission-select').options) option.disabled = !campaignUnlocked(option.value);
   const editionIds = campaignEditionIds();
   if (!editionIds.includes($('mission-select').value) || !campaignUnlocked($('mission-select').value)) $('mission-select').value = editionIds.find(id => id !== 'tutorial' && campaignUnlocked(id) && !campaignProgress().completed.includes(id)) || editionIds[0] || '';
   const missionId = $('mission-select').value;
+  $('mission-type').textContent = $('mission-select').selectedOptions[0]?.parentElement.label || 'Campaign';
+  $('campaign-launch').dataset.faction = missionId.replace(/^bw/, '').replace(/\d+$/, '');
   $('campaign-start').disabled = !editionIds.length;
   if (!editionIds.length) {
     campaignManifest = null;
@@ -3367,7 +3443,12 @@ function renderCampaignSelection() {
       row.className = 'mission-row';
       const radio = document.createElement('input');
       radio.type = 'radio'; radio.name = 'campaign-mission'; radio.value = option.value;
-      radio.onchange = () => { $('mission-select').value = radio.value; loadSelectedMission(); };
+      radio.onchange = () => {
+        $('mission-select').value = radio.value;
+        loadSelectedMission();
+        if (coarsePointer() && innerWidth < 600 && innerHeight >= innerWidth)
+          $('campaign-launch').scrollIntoView({ block: 'nearest' });
+      };
       const name = document.createElement('span');
       name.className = 'mission-name'; name.textContent = option.textContent;
       const state = document.createElement('span');
@@ -3568,6 +3649,12 @@ $('play-modes').addEventListener('keydown', event => {
 });
 $('mission-select').onchange = loadSelectedMission;
 $('campaign-edition').onchange = loadSelectedMission;
+for (const choice of $('edition-switch').children) choice.onclick = () => {
+  if ($('campaign-edition').value === choice.dataset.edition) return;
+  $('campaign-edition').value = choice.dataset.edition;
+  loadSelectedMission();
+  $('campaign-missions').scrollTop = 0;
+};
 $('campaign-tutorial-choice').onclick = () => {
   const choice = campaignTutorialChoice($('mission-select').value);
   if (!choice) { $('mission-size').textContent = 'The tutorial choice is no longer available.'; return; }
@@ -4333,7 +4420,15 @@ async function mpProcessRoom(state) {
   }
 }
 
-mp.host.onclick = async () => {
+mp.host.onclick = () => {
+  if (!coarsePointer()) return hostGame();
+  $('mp-host-confirm').hidden = false;
+  $('mp-setup').hidden = true;
+  mapSelect.focus({preventScroll:true});
+};
+$('mp-map-back').onclick = () => selectGameMode(false, true);
+$('mp-map-create').onclick = () => hostGame();
+async function hostGame() {
   if (!mpSetRole('host')) return;         // guard *before* awaiting, or a second click slips in
   const generation = mpSetupGeneration;
   let room = null;

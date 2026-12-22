@@ -14,6 +14,11 @@
   --radius: 7px;
   color-scheme: dark;
 }
+.touch-only, .touch-options, #extra-slots, #quick-panel[hidden], #restore-hud[hidden], #command-detail[hidden],
+#topbar button[hidden], #extra-slots[hidden] { display: none !important; }
+@media (pointer: coarse) {
+  .touch-options { display: block !important; }
+}
 @media (pointer: coarse) {
   :root { --control: 44px; --primary: 48px; --tool: 44px; --icon: 22px; }
 }

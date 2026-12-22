@@ -950,6 +950,7 @@
   body.stacked-selection #hud #status .q.cur { flex: 0 0 100%; }
 </style>
 <link rel="stylesheet" href="./interface.css?v=__BUILD__">
+<link rel="stylesheet" href="./touch.css?v=__BUILD__" media="(pointer: coarse)">
 </head>
 <body>
 <div id="wrap"><canvas id="screen" width="1280" height="800"></canvas></div>
@@ -960,7 +961,19 @@
 <div id="topbar" role="group" aria-label="Game controls">
   <button id="pausebtn" title="Pause" aria-label="Pause"><i data-lucide="pause"></i></button>
   <button id="settingsbtn" title="Settings" aria-label="Settings"><i data-lucide="settings"></i><span id="autosave-disk" aria-hidden="true"><i data-lucide="save"></i></span></button>
+  <button id="touch-objectives" aria-label="Objectives" hidden><i data-lucide="list-checks"></i></button>
+  <button id="touch-tools" aria-label="Quick actions" aria-expanded="false" aria-controls="quick-panel" hidden><i data-lucide="ellipsis"></i></button>
+  <button id="touch-favorite" aria-label="Pinned action" hidden></button>
 </div>
+<div id="quick-panel" hidden>
+  <button id="quick-queue" aria-pressed="false"><i data-lucide="list-plus"></i>Queue</button>
+  <button id="quick-details" aria-pressed="false"><i data-lucide="info"></i>Details</button>
+  <button id="quick-groups"><i data-lucide="users"></i>Groups</button>
+  <button id="quick-log"><i data-lucide="messages-square"></i>Log</button>
+  <button id="quick-hide"><i data-lucide="eye-off"></i>Hide HUD</button>
+</div>
+<button id="restore-hud" hidden aria-label="Show HUD"><i data-lucide="eye"></i></button>
+<div id="command-detail" hidden role="status"></div>
 <section id="settings" role="dialog" aria-labelledby="settings-title" tabindex="-1">
   <header class="settings-heading">
     <button type="button" id="settings-back" aria-label="Back to game menu" hidden><i data-lucide="arrow-left"></i></button>
@@ -977,6 +990,7 @@
       <button type="button" class="menu-action" data-options-open><i data-lucide="sliders-horizontal"></i>Options</button>
       <button type="button" class="menu-action" data-menu-open="controls"><i data-lucide="hand"></i>Controls</button>
       <button type="button" class="menu-action" data-menu-open="more"><i data-lucide="sliders-vertical"></i>Game settings</button>
+      <button type="button" class="menu-action" id="menu-log" data-menu-open="log" hidden><i data-lucide="messages-square"></i>Messages</button>
     </nav>
     <div class="settings-tools" role="group" aria-label="Quick settings">
       <span id="sound-dock"><button id="mute" title="Mute sound" aria-label="Mute sound"><i data-lucide="volume-2"></i></button></span>
@@ -986,6 +1000,7 @@
   <section id="settings-page-objectives" data-menu-page="objectives" hidden>
     <div id="settings-objectives" hidden></div>
   </section>
+  <section data-menu-page="log" id="settings-page-log" hidden><div id="mission-log">No messages yet.</div></section>
   <section id="settings-page-controls" data-menu-page="controls" hidden>
   <div id="group-overview" aria-label="Worker and control group overview"></div>
   <div id="touch-shortcuts" role="group" aria-label="Control groups and zoom">
@@ -1091,7 +1106,7 @@
 <div id="messages"></div>
 <aside id="mission-hud" hidden>
   <button type="button" id="objective-update" aria-label="View updated objectives" hidden>Objectives updated</button>
-  <div id="hud-objectives-dock"><details id="mission-objectives"><summary>Objectives<span id="objective-unread-badge" hidden>Updated</span></summary><div id="mission-objectives-text"></div></details></div>
+  <div id="hud-objectives-dock"><details id="mission-objectives"><summary><span class="touch-only"><i data-lucide="list-checks"></i></span>Objectives<span id="objective-unread-badge" hidden>Updated</span></summary><div id="mission-objectives-text"></div></details></div>
   <div id="mission-leaderboard" hidden></div>
   <div id="mission-countdown" role="timer" aria-label="Time remaining" hidden></div>
 </aside>
@@ -1102,6 +1117,7 @@
 <dialog id="mission-briefing" aria-labelledby="briefing-title" hidden>
   <div class="briefing-content">
     <h1 id="briefing-title">Wasteland</h1>
+    <div id="briefing-body">
     <div id="briefing-speaker-row">
       <img id="briefing-portrait" alt="" hidden>
       <canvas id="briefing-movie" width="60" height="56" aria-hidden="true" hidden></canvas>
@@ -1110,6 +1126,7 @@
     <div id="briefing-text" aria-live="polite"></div>
     <details id="briefing-transcript" hidden><summary>Transcript</summary><div></div></details>
     <div id="briefing-objectives"></div>
+    </div>
     <div class="briefing-actions">
       <button id="briefing-play" type="button"><i data-lucide="play"></i><span>Play Briefing</span></button>
       <button id="briefing-pause" type="button" hidden>Pause</button>
@@ -1141,9 +1158,9 @@
 
 <div id="overlay"><div class="card">
   <header id="start-header">
-    <h1><a id="home" href="./" title="Start over on a clean URL">OpenBW Web</a></h1>
+    <h1><a id="home" href="./" title="Start over on a clean URL"><span class="touch-only brand-mark"><i data-lucide="orbit"></i></span>OpenBW<span class="desktop-brand"> Web</span></a></h1>
     <nav id="start-navigation" aria-label="Main menu">
-      <button type="button" data-options-open><i data-lucide="settings"></i>Options</button>
+      <button type="button" aria-label="Options" data-options-open><i data-lucide="settings"></i><span class="desktop-brand">Options</span></button>
     </nav>
   </header>
   <p id="options-notice" role="status" hidden>Interface options could not be loaded. Open Options for details.</p>
@@ -1168,6 +1185,10 @@
       <button id="mode-multiplayer" type="button" role="tab" aria-selected="false"><i data-lucide="users"></i>Multiplayer</button>
     </div>
     <div id="campaign-setup" hidden>
+      <div id="edition-switch" class="touch-only" role="group" aria-label="Campaign edition">
+        <button type="button" data-edition="sc">StarCraft</button>
+        <button type="button" data-edition="bw">Brood War</button>
+      </div>
       <button id="campaign-latest" type="button" hidden></button>
       <label for="campaign-edition">Campaign edition</label>
       <select id="campaign-edition">
@@ -1256,6 +1277,8 @@
         </optgroup>
       </select>
       <div id="campaign-launch">
+        <div class="touch-only mission-orbit" aria-hidden="true"><span></span></div>
+        <div class="touch-only mission-type" id="mission-type"></div>
         <div id="campaign-launch-info"><strong id="campaign-selected-name">1. Wasteland</strong><div id="mission-size" role="status"></div><p id="campaign-tutorial-info" hidden>Learn the controls in Boot Camp or start the first mission.</p><small id="resume-time"></small></div>
         <button id="campaign-resume" type="button" hidden><i data-lucide="play"></i>Continue</button>
         <button id="campaign-tutorial-choice" type="button" hidden><i data-lucide="play"></i><span>Play tutorial</span></button>
@@ -1289,7 +1312,7 @@
       <input type="file" id="map-file" accept=".scx,.scm" hidden>
     </div>
     <details id="sandbox-library" class="option-section">
-      <summary>Map preview, favorites &amp; saved setups</summary>
+      <summary>Maps &amp; saved setups</summary>
       <label>Filter map list<input type="search" id="map-filter" placeholder="Map name"></label>
       <label>Sort maps<select id="map-sort"><option value="name">Name</option><option value="players">Players</option></select></label>
       <div class="row"><button id="map-favorite" type="button">Favorite map</button><button id="preview-map" type="button">Preview terrain</button></div>
@@ -1308,6 +1331,7 @@
       <p>Practice settings apply only without opponents. Custom map files use the first start slot.</p>
     </details>
     <div id="slots"></div>
+    <button type="button" id="extra-slots" hidden aria-expanded="false" aria-controls="slots">More slots</button>
     <label id="spectate-row" style="display:flex;align-items:center;gap:8px;justify-content:center;margin:10px 0;cursor:pointer">
       <input type="checkbox" id="spectate"> Bot vs Bot (spectate)
     </label>
@@ -1317,6 +1341,10 @@
       <div class="row" id="mp-setup">
         <button id="mp-host"><i data-lucide="plus"></i>Create Game</button>
         <button id="mp-join"><i data-lucide="log-in"></i>Join Game</button>
+      </div>
+      <div id="mp-host-confirm" class="row" hidden>
+        <button type="button" id="mp-map-back">Back</button>
+        <button type="button" id="mp-map-create">Create game code</button>
       </div>
       <div id="mp-step-invite" class="step" style="display:none">
         <label for="mp-in-invite" id="mp-invite-hint">Game Code</label>
@@ -1370,7 +1398,7 @@
      with a fresh timestamp instead so local edits always take. -->
 <dialog id="interface-options" aria-labelledby="interface-options-title">
   <form id="interface-options-form">
-    <header class="options-heading"><button id="options-back" type="button" aria-label="Back to Controls" hidden><i data-lucide="arrow-left"></i></button><h2 id="interface-options-title">Interface Options</h2><button id="options-close" type="button" aria-label="Close Options">Close</button></header>
+    <header class="options-heading"><button id="options-back" type="button" aria-label="Back to Controls" hidden><i data-lucide="arrow-left"></i></button><button id="touch-back" class="touch-only" type="button" aria-label="All categories" hidden><i data-lucide="arrow-left"></i></button><h2 id="interface-options-title">Interface Options</h2><button id="options-close" type="button" aria-label="Close Options"><span class="desktop-brand">Close</span><span class="touch-only"><i data-lucide="x"></i></span></button></header>
     <div class="options-content">
       <nav class="options-tabs" role="tablist" aria-label="Options categories">
         <button id="tab-controls" type="button" role="tab" data-options-tab="controls" aria-selected="true" aria-controls="options-controls">Controls</button>
@@ -1384,6 +1412,20 @@
           <h3>Input method</h3>
           <label>Controls<select data-preference="input"><option value="auto">Automatic</option><option value="touch">Touch</option><option value="mouse">Mouse &amp; keyboard</option></select></label>
           <p id="resolved-input"></p>
+          <div class="touch-options">
+            <label>Damaged friendly target with SCV<select data-preference="scvTap">
+              <option value="repair">Repair first</option><option value="enter">Enter if possible</option><option value="select">Select, don't repair</option>
+            </select></label>
+            <p id="scv-help"></p>
+            <label>Worker shortcut<select data-preference="workerAction"><option value="attack">Attack</option><option value="repair">Repair</option><option value="gather">Gather</option><option value="move">Move</option></select></label>
+            <p>Replaces Attack on the contextual worker card. Other orders stay under More.</p>
+            <details class="option-section"><summary>Touch gestures &amp; device</summary>
+              <label>Hold command for details<select data-preference="holdDetails"><option value="on">On</option><option value="off">Off</option></select></label>
+              <label>Vibrate on confirmation<select data-preference="haptics"><option value="off">Off</option><option value="on">On if available</option></select></label>
+              <label>Keep screen awake in play<select data-preference="wake"><option value="off">Off</option><option value="on">On if available</option></select></label>
+              <p id="device-status" role="status"></p>
+            </details>
+          </div>
           <details class="option-section"><summary>Camera &amp; scrolling</summary>
             <label>Edge speed<select data-preference="edgeSpeed"><option value="0">Off</option><option value="8">Slow</option><option value="16">Normal</option><option value="24">Fast</option><option value="32">Very fast</option></select></label>
             <label>Captured mouse sensitivity<select data-preference="sensitivity"><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option><option value="200">200%</option></select></label>
@@ -1398,8 +1440,18 @@
         </section>
         <section id="options-actions" role="tabpanel" aria-labelledby="tab-actions" hidden>
           <h3>Action buttons</h3>
+          <div class="touch-options">
+            <label>Landscape buttons<select data-preference="landscapeSize"><option value="small">Minimal</option><option value="balanced">Balanced</option><option value="large">Comfortable</option></select></label>
+            <label>Portrait buttons<select data-preference="portraitSize"><option value="small">Minimal</option><option value="balanced">Balanced</option><option value="large">Comfortable</option></select></label>
+            <p id="touch-size-hint"></p>
+            <label>Command hand<select data-preference="hand"><option value="right">Right</option><option value="left">Left</option></select></label>
+            <label>Quick actions<select data-preference="quick"><option value="on">Toolbar</option><option value="off">Menu only</option></select></label>
+            <label>One-tap shortcut<select data-preference="touchFavorite"><option value="none">None</option><option value="queue">Queue orders</option><option value="details">Command details</option><option value="groups">Control groups</option><option value="log">Mission messages</option><option value="hide">Hide HUD</option></select></label>
+            <label>Portrait construction<select data-preference="buildDock"><option value="beside">Beside minimap</option><option value="above">Wide palette above</option></select></label>
+            <label>Building labels<select data-preference="buildLabels"><option value="auto">Follow commands</option><option value="names">Names and costs</option><option value="icons">Icons and costs</option></select></label>
+          </div>
           <div class="options-presets" aria-label="Compact HUD presets"><button type="button" data-preset="minimal">Minimal</button><button type="button" data-preset="compact">Compact</button><button type="button" data-preset="expanded">Expanded</button></div>
-          <label>Command content<select data-preference="labels"><option value="both">Icons and text</option><option value="icons">Icons only</option><option value="text">Text only</option></select></label>
+          <label>Command content<select data-preference="labels"><option value="both">Icons and text</option><option value="icons">Icons only</option><option value="text">Text only</option><option value="adaptive">Label unfamiliar actions</option></select></label>
           <label>Command scale<select data-preference="commandScale"><option value="90">90%</option><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option></select></label>
           <label>Desktop command panel<select data-preference="panelSide"><option value="right">Right</option><option value="left">Left above minimap</option></select></label>
           <p id="resolved-actions"></p>
@@ -1412,6 +1464,10 @@
         </section>
         <section id="options-hud" role="tabpanel" aria-labelledby="tab-hud" hidden>
           <h3>Size and visibility</h3>
+          <div class="touch-options">
+            <label>Mission dialogue<select data-preference="dialogue"><option value="auto">Automatic</option><option value="compact">Compact subtitles</option><option value="full">Full dialogue</option><option value="audio">Audio only</option></select></label>
+            <label>Instructional tips<select data-preference="tips"><option value="on">Show touch tips</option><option value="off">Hide</option></select></label>
+          </div>
           <label>Desktop HUD<select data-preference="hud"><option value="compact">Compact (default)</option><option value="classic">Classic console</option></select></label>
           <label id="portrait-option" hidden>Unit portraits<select data-preference="portraits"><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars (preview)</option></select></label>
           <label>Briefing portraits<select data-preference="briefingPortraits"><option value="auto">Automatic (respect reduced motion)</option><option value="archive">Animated from game files</option><option value="static">Static icons</option></select></label>
@@ -1446,7 +1502,8 @@
           <div class="options-presets"><button type="button" data-scale="75">Small</button><button type="button" data-scale="100">Medium</button><button type="button" data-scale="125">Large</button></div>
           <label>Minimap size <output id="minimap-scale-value">100%</output></label>
           <input type="range" min="50" max="200" step="1" value="100" data-preference="minimap" aria-label="Minimap size">
-          <label>Objectives location<select data-preference="objectives"><option value="expanded">On screen: expanded</option><option value="collapsed">On screen: collapsed</option><option value="menu">Settings menu only</option></select></label>
+          <label>Objectives location<select data-preference="objectives"><option value="collapsed">Right, collapsed</option><option value="expanded">Right, expanded</option><option value="menu">Game menu only</option></select></label>
+          <div class="touch-options"><label>On-screen objectives<select data-preference="objectiveButton"><option value="right">Right-side tab</option><option value="toolbar">Toolbar icon</option></select></label></div>
           <label>Pause button<select data-preference="pause"><option value="auto">Default (on screen)</option><option value="pinned">Pinned on screen</option><option value="menu">In game menu</option></select></label>
           <label>Sound button<select data-preference="sound"><option value="menu">In game menu</option><option value="pinned">Pinned on screen</option></select></label>
           <label>Fullscreen button<select data-preference="fullscreen"><option value="menu">In game menu</option><option value="pinned">Pinned on screen</option></select></label>

@@ -362,6 +362,38 @@ OPENBW_EXPORT(openbw_set_command_presentation) void openbw_set_command_presentat
 	g_ui->refresh_card();
 }
 
+OPENBW_EXPORT(openbw_minimap_right) void openbw_minimap_right(int enabled) {
+	if (g_ui) g_ui->minimap_right = enabled != 0;
+}
+OPENBW_EXPORT(openbw_center_selection) void openbw_center_selection() {
+	if (g_ui) g_ui->center_on_selection();
+}
+
+// Only resolve ambiguous SCV taps. All other taps follow the normal input path.
+OPENBW_EXPORT(openbw_touch_scv) int openbw_touch_scv(int mx, int my, int mode, int held, int queued) {
+	if (!g_ui || !g_ui->touch_controls || g_ui->paused || g_ui->spectator ||
+	    g_ui->targeting || g_ui->pending_build || g_ui->menu || g_ui->current_selection.empty()) return 0;
+	xy pos;
+	if (g_ui->minimap_point(mx, my, pos)) return 0;
+	pos = g_ui->screen_to_map(mx, my);
+	auto* target = g_ui->select_get_unit_at(pos);
+	if (!g_ui->touch_repair_target(target)) return 0;
+	if (mode == 2 && !held && target->owner == g_ui->my_player) return 1;
+	const bool enter = mode == 1 ? !held : held && mode == 0;
+	if (!enter || !g_ui->unit_provides_space(target)) return 0;
+	for (auto uid : g_ui->current_selection) {
+		auto* u = g_ui->get_unit(uid);
+		if (!u || !g_ui->unit_is(u, UnitTypes::Terran_SCV) || !g_ui->unit_can_load_target(target, u) ||
+		    !g_ui->unit_can_receive_order(u, g_ui->get_order_type(Orders::EnterTransport), g_ui->my_player)) continue;
+		g_ui->sync_selection();
+		g_ui->cmd_order(Orders::EnterTransport, pos, target, queued != 0);
+		g_ui->flash_target(target);
+		g_ui->play_unit_ack(u, u->unit_type->first_yes_sound, u->unit_type->last_yes_sound);
+		return 2;
+	}
+	return 0;
+}
+
 OPENBW_EXPORT(openbw_touch_button) int openbw_touch_button(int mouse_x, int mouse_y) {
 	if (!g_ui || g_ui->pending_build || g_ui->targeting || !g_ui->primary_selected()) return 1;
 	xy minimap_position;

@@ -17,6 +17,7 @@ RUN bash web/build-wasm.sh \
 	&& PORTRAITS=1 bash web/build-wasm.sh \
 	&& mkdir -p /site/vendor \
 	&& cp web/ui-runtime.js web/interface.css web/loading.js web/play-tools.js web/setup-tools.js /site/ \
+	&& cp web/touch.css web/touch.js web/touch-menus.js /site/ \
 	&& cp web/portraits.wasm web/portraits.js /site/ \
 	&& cp web/index.html web/manifest.webmanifest web/openbw.js web/ui-options.js web/gameplay-ui.js web/classic-hud.js web/hotkeys.js web/hotkey-catalog.js web/net.js web/campaign-saves.js web/campaign-variants.js web/openbw.wasm /site/ \
 	&& mkdir -p /site/debug && cp web/debug/index.html /site/debug/ \

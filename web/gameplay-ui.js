@@ -31,13 +31,13 @@ export function compactCommandsEnabled(options, mobile, cursor, context) {
 
 export function createCompactCommands() {
   const contexts = new Map();
-  return (rows, context, keepMove = false) => {
+  return (rows, context, keepMove = false, workerAction = 'attack') => {
     if (!rows.some(row => kind(row) === 'move')) return null;
     const worker = rows.some(row => kind(row) === 'build-menu');
     const take = action => rows.find(row => kind(row) === action) || null;
     const attack = take('attack'), heal = take('heal');
     const pinMove = keepMove && attack !== null && !worker;
-    const primary = worker ? [take('attack'), take('build-menu'), take('stop')]
+    const primary = worker ? [take(workerAction) || attack, take('build-menu'), take('stop')]
       : [attack || heal || take('move'), attack && heal ? heal : take('hold'), take('stop')];
     if (!worker) {
       const abilities = rows.filter(row => abilityPriority.includes(kind(row)))

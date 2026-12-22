@@ -95,7 +95,7 @@ class BrowserUI(unittest.TestCase):
                     page.click("#settingsbtn")
                 expect(page.locator("#settings")).to_be_visible()
                 page.click("#settings-close")
-                for button in page.locator("#topbar button").all():
+                for button in page.locator("#topbar button:visible").all():
                     rect, svg = button.bounding_box(), button.locator(":scope > svg").bounding_box()
                     self.assertEqual(rect["height"], rect["width"])
                     for axis, dimension in [("x", "width"), ("y", "height")]:
@@ -271,6 +271,7 @@ class BrowserUI(unittest.TestCase):
         page.tap("#start-navigation button")
         page.tap("#tab-actions")
         page.select_option('[data-preference="appearance"]', "contrast")
+        page.tap("#touch-back")
         page.tap("#tab-audio")
         page.focus("#master-volume")
         page.keyboard.press("Home")
@@ -290,6 +291,238 @@ class BrowserUI(unittest.TestCase):
         page.tap('[data-menu-open="controls"]')
         expect(page.locator("#touch-zoom-in")).to_be_visible()
         self.assertLessEqual(page.locator("#settings").evaluate("e => e.getBoundingClientRect().bottom"), 390)
+
+    def assert_touch_targets(self, page, selector):
+        problems = page.eval_on_selector_all(selector, """elements => {
+          const problems = [];
+          const visible = elements.filter(el => el.getClientRects().length);
+          for (const [index, el] of visible.entries()) {
+            const b = el.getBoundingClientRect();
+            const label = el.id || el.ariaLabel || el.textContent.trim();
+            if (b.width < 43.9 || b.height < 43.9 || b.top < 0 || b.left < 0 ||
+                b.bottom > innerHeight + .5 || b.right > innerWidth + .5) problems.push([label,b.toJSON()]);
+            const hit = document.elementFromPoint(b.x + b.width/2,b.y + b.height/2);
+            if (!el.contains(hit)) problems.push([label,'blocked',hit?.id]);
+            for (const other of visible.slice(0,index)) {
+              const r = other.getBoundingClientRect();
+              if (Math.min(b.right,r.right) - Math.max(b.left,r.left) > 1 &&
+                  Math.min(b.bottom,r.bottom) - Math.max(b.top,r.top) > 1)
+                problems.push([label,'overlaps',other.id || other.ariaLabel]);
+            }
+            const icon = el.querySelector(':scope > svg,:scope > img.ico');
+            if (!icon || !icon.getClientRects().length) continue;
+            const r = icon.getBoundingClientRect();
+            if (r.width < 10 || r.height < 10 || r.x < b.x || r.y < b.y || r.right > b.right + .5 ||
+                r.bottom > b.bottom + .5 || (icon.tagName === 'IMG' && !icon.naturalWidth))
+              problems.push([label,'icon',r.toJSON()]);
+          }
+          return problems;
+        }""")
+        self.assertEqual(problems, [], page.viewport_size)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_phone_landscape(self):
+        page = self.open_page(568, 320, True)
+        self.assert_touch_targets(page, "#campaign-start,#campaign-tutorial-choice,#play-modes button,#start-navigation button")
+        page.tap("#start-navigation button")
+        for tab in ("actions", "controls", "hud", "audio"):
+            page.tap("#tab-" + tab)
+            self.assert_touch_targets(page, ".options-tabs button,.options-footer button,#options-close")
+            self.assertGreaterEqual(page.locator(".options-panels").evaluate("e => e.clientHeight"), 210)
+        page.tap("#options-cancel")
+        page.tap("#campaign-start")
+        page.tap("#briefing-play")
+        page.wait_for_selector("#briefing-transcript:not([hidden])")
+        self.assert_touch_targets(page, ".briefing-actions button")
+        self.assertTrue(page.locator("#briefing-text").evaluate("e => e.scrollHeight <= e.clientHeight + 1"))
+        page.tap("#briefing-pause")
+        page.tap("#briefing-advance")
+        page.tap("#briefing-begin")
+        page.wait_for_selector("#mission-caption")
+        self.assert_touch_targets(page, "#topbar button,#mission-objectives summary")
+        expect(page.locator("#touch-objectives")).to_be_hidden()
+        page.tap("#mission-objectives summary")
+        expect(page.locator("#mission-objectives-text")).to_be_visible()
+        page.tap("#mission-objectives summary")
+        page.tap("#settingsbtn")
+        self.assert_touch_targets(page, "#settings button")
+        page.tap('[data-menu-open="controls"]')
+        self.assert_touch_targets(page, "#settings button:enabled")
+        page.tap("#settings-close")
+        page.tap("#touch-tools")
+        page.tap("#quick-log")
+        expect(page.locator("#mission-log p").first).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_touch_objective_placements(self):
+        page = self.open_page(360, 640, True)
+        page.tap("#start-navigation button")
+        page.tap("#tab-hud")
+        page.tap('[data-choice="toolbar"]')
+        page.tap("#options-apply")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        expect(page.locator("#mission-objectives summary")).to_be_hidden()
+        page.tap("#touch-objectives")
+        expect(page.locator("#mission-objectives-text")).to_be_visible()
+        page.tap("#touch-objectives")
+        page.tap("#settingsbtn")
+        page.tap("#settings [data-options-open]")
+        page.tap("#tab-hud")
+        page.tap('[data-choice="menu"]')
+        page.tap("#options-apply")
+        expect(page.locator("#touch-objectives")).to_be_hidden()
+        page.tap("#settingsbtn")
+        page.tap("#menu-objectives")
+        expect(page.locator("#settings-objectives #mission-objectives-text")).to_be_visible()
+        page.tap("#settings-close")
+        page.tap("#settingsbtn")
+        page.tap("#settings [data-options-open]")
+        page.tap("#tab-hud")
+        page.tap('[data-choice="expanded"]')
+        page.tap('[data-setting="objectiveButton"] [data-choice="right"]')
+        page.tap("#options-apply")
+        page.set_viewport_size({"width": 568, "height": 320})
+        expect(page.locator("#hud-objectives-dock #mission-objectives-text")).to_be_visible()
+        page.tap("#mission-objectives summary")
+        expect(page.locator("#mission-objectives-text")).to_be_hidden()
+        page.tap("#mission-objectives summary")
+        expect(page.locator("#mission-objectives-text")).to_be_visible()
+
+    def assert_build_dock(self, page, left=False):
+        bounds = page.evaluate("""() => {
+          const x = window.__bw.x;
+          const screen = document.querySelector('#screen').getBoundingClientRect();
+          const [mx,my,mw,mh] = [0,1,2,3].map(i=>x.openbw_minimap_bounds(i));
+          const sx = screen.width / x.openbw_framebuffer_width();
+          const sy = screen.height / x.openbw_framebuffer_height();
+          const deck = document.querySelector('#card').getBoundingClientRect();
+          return {left:screen.left+mx*sx, right:screen.left+(mx+mw)*sx,
+                  top:screen.top+my*sy, bottom:screen.top+(my+mh)*sy, deck:deck.toJSON()};
+        }""")
+        deck = bounds["deck"]
+        if left:
+            self.assertLessEqual(deck["right"], bounds["left"])
+        else:
+            self.assertGreaterEqual(deck["left"], bounds["right"])
+        self.assertAlmostEqual(deck["bottom"], bounds["bottom"], delta=8)
+        self.assertLess(deck["top"], bounds["bottom"])
+        expect(page.locator("#hud-tip")).to_be_hidden()
+
+    def test_touch_build_preferences(self):
+        page = self.open_page(360, 640, True)
+        page.tap("#start-navigation button")
+        page.tap("#tab-actions")
+        page.tap('[data-choice="left"]')
+        page.tap('[data-choice="above"]')
+        page.tap("#options-apply")
+        page.reload()
+        expect(page.locator("body")).to_have_attribute("data-build-dock", "above")
+        page.tap("#start-navigation button")
+        page.tap("#tab-actions")
+        page.tap('[data-choice="beside"]')
+        page.tap("#options-apply")
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_idle_workers(0) > 0")
+        page.keyboard.press("Backquote")
+        page.tap('#card [aria-label="Build"]')
+        page.wait_for_selector('#card [aria-label="Supply Depot"]')
+        self.assert_build_dock(page, left=True)
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Build"]')).to_be_visible()
+
+    def test_mobile_construction(self):
+        page = self.open_page(320, 568, True, workerAction="repair")
+        page.tap("#mode-sandbox")
+        page.tap("#practice-options summary")
+        page.check("#practice-resources")
+        page.tap("#start-game")
+        page.wait_for_function("window.__bw?.x.openbw_idle_workers(0) > 0")
+        page.keyboard.press("Backquote")
+        page.wait_for_selector('#card [aria-label="Repair"]')
+        self.assert_touch_targets(page, "#card button,#topbar button")
+        page.tap("#touch-tools")
+        page.tap("#quick-queue")
+        expect(page.locator("#touch-queue")).to_have_attribute("aria-pressed", "true")
+        page.tap("#touch-tools")
+        page.tap("#quick-queue")
+        page.tap("#touch-tools")
+        page.tap("#quick-hide")
+        expect(page.locator("#card")).to_be_hidden()
+        page.tap("#restore-hud")
+        page.tap('#card [aria-label="More"]')
+        expect(page.locator('#card [aria-label="Attack"]')).to_be_visible()
+        page.tap('#card [aria-label="Back"]')
+        page.tap('#card [aria-label="Build"]')
+        page.wait_for_selector('#card [aria-label="Supply Depot"]')
+        self.assert_build_dock(page)
+        self.assert_touch_targets(page, "#card button")
+        page.tap('#card [aria-label="Supply Depot"]')
+        page.wait_for_selector('#card [aria-label="Confirm"]')
+        for w, h in [(568, 320), (320, 568)]:
+            page.set_viewport_size({"width": w, "height": h})
+            page.wait_for_timeout(300)
+            self.assert_touch_targets(page, "#card button,#topbar button")
+            expect(page.locator("#card button")).to_have_count(2)
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Build"]')).to_be_visible()
+
+    def test_narrow_build_pages(self):
+        page = self.open_page(320, 568, True, hand="left", minimap=200, scale=150,
+                              unavailable="show", touchFavorite="queue")
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_idle_workers(0) > 0")
+        page.keyboard.press("Backquote")
+        page.tap("#touch-favorite")
+        expect(page.locator("#touch-queue")).to_have_attribute("aria-pressed", "true")
+        page.tap("#touch-favorite")
+        page.tap('#card [aria-label="Build"]')
+        page.wait_for_selector(".tray-next")
+        self.assert_build_dock(page, left=True)
+        buildings = page.locator('#card [data-building="true"]')
+        expected = set(buildings.evaluate_all("items => items.map(e => e.ariaLabel)"))
+        seen = set()
+        for _ in range(len(expected)):
+            self.assert_touch_targets(page, "#card button")
+            seen.update(buildings.evaluate_all("items => items.filter(e => e.offsetWidth).map(e => e.ariaLabel)"))
+            if seen == expected:
+                break
+            page.tap(".tray-next")
+        self.assertEqual(seen, expected)
+        page.set_viewport_size({"width": 568, "height": 320})
+        expect(page.locator(".tray-next")).to_have_count(0)
+        expect(page.locator('#card [data-building="true"]:visible')).to_have_count(len(expected))
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Build"]')).to_be_visible()
+
+    @unittest.skipUnless(os.getenv("OPENBW_BUNKER"), "Requires prepared terran03 mission")
+    def test_scv_bunker(self):
+        for preference, expected in [("repair", 34), ("enter", 92), ("select", None)]:
+            with self.subTest(preference=preference):
+                page = self.open_page(640, 360, True, scvTap=preference, workerAction="repair")
+                page.goto(BASE + "?campaign-debug=1&mission=terran03&autostart=1")
+                page.tap("#briefing-begin")
+                page.wait_for_function("window.__bw.x.openbw_frame() > 2")
+                page.evaluate(r"""() => {
+                  const {x,memory}=window.__bw;
+                  window.readUnits = () => {
+                    const bytes = new Uint8Array(memory.buffer,x.openbw_debug_units());
+                    return new TextDecoder().decode(bytes.subarray(0,bytes.indexOf(0))).trim().split('\n').map(s=>s.split('\t'));
+                  };
+                  const bunker = readUnits().find(r=>r[1]==='Bunker');
+                  window.worker = readUnits().find(r=>r[1]==='SCV')[0];
+                  x.openbw_pan(+bunker[3]-320-x.openbw_camera(0),+bunker[4]-180-x.openbw_camera(1));
+                  x.openbw_debug_set_life(+bunker[0],200,-1);
+                  x.openbw_debug_select(+worker,0);
+                }""")
+                page.wait_for_selector('#card [aria-label="Repair"]')
+                page.touchscreen.tap(320, 180)
+                if expected:
+                    page.wait_for_function("order => +readUnits().find(row => row[0]===worker)[5] === order",
+                                           arg=expected, timeout=3500)
+                else:
+                    expect(page.locator("#wires canvas")).to_have_attribute("data-name", "Bunker")
+                page.close()
 
     def test_lobby_navigation(self):
         page = self.open_page()

@@ -1582,7 +1582,7 @@ struct ui_functions: ui_util_functions {
 			minimap_height = (size_t)(minimap_height / minimap_scale + 0.5);
 		}
 		if (screen_width < minimap_width || screen_height < minimap_height) return {};
-		int map_screen_x = 4;
+		int map_screen_x = minimap_right && !external_minimap ? (int)(screen_width - minimap_width) - 4 : 4;
 		int map_screen_y = screen_height - 4 - minimap_height;
 		rect area;
 		area.from = {map_screen_x, map_screen_y};
@@ -1591,6 +1591,7 @@ struct ui_functions: ui_util_functions {
 	}
 
 	bool minimap_terrain = true;
+	bool minimap_right = false;
 	// View zoom: the host renders the frame at window/zoom and upscales, so the
 	// minimap is drawn at 1/scale to come out at a constant on-screen size. The
 	// click mappings (move_minimap etc.) are ratio-based and adapt automatically.

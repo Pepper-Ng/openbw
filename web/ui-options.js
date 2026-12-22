@@ -1,4 +1,5 @@
 export const shortcuts = await import('./hotkeys.js' + new URL(import.meta.url).search);
+const { createTouchMenus } = await import('./touch-menus.js' + new URL(import.meta.url).search);
 const { classicHudActive, classicHudMetrics } = await import('./classic-hud.js' + new URL(import.meta.url).search);
 export const UI_OPTIONS_KEY = 'openbw-interface-v1';
 export const DEFAULT_UI_OPTIONS = Object.freeze({
@@ -7,6 +8,10 @@ export const DEFAULT_UI_OPTIONS = Object.freeze({
   sound: 'menu', fullscreen: 'menu', minimap: 100, appearance: 'standard',
   volume: 100, effects: 100, narration: 100,
   placement: 'camera', groundTap: 'move',
+  portraitSize: 'balanced', landscapeSize: 'balanced', hand: 'right', quick: 'on',
+  buildDock: 'beside', buildLabels: 'auto', objectiveButton: 'right', touchFavorite: 'none',
+  scvTap: 'repair', workerAction: 'attack', holdDetails: 'on', haptics: 'off', wake: 'off',
+  dialogue: 'auto', tips: 'on',
   hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
   edgeSpeed: '16', sensitivity: '100', middlePan: 'on', bars: 'selected', workers: 'menu',
   groups: 'menu', labels: 'both', selectionScale: '100', textScale: '100', commandScale: '100',
@@ -33,7 +38,13 @@ const choices = {
   briefingPortraits: ['auto', 'archive', 'static'],
   edgeSpeed: ['0', '8', '16', '24', '32'], sensitivity: ['50', '75', '100', '125', '150', '200'],
   middlePan: ['on', 'off'], bars: ['selected', 'damaged', 'all'], workers: ['menu', 'pinned'],
-  groups: ['menu', 'pinned'], labels: ['both', 'icons', 'text'], selectionScale: ['100', '125', '150'],
+  groups: ['menu', 'pinned'], labels: ['both', 'icons', 'text', 'adaptive'], selectionScale: ['100', '125', '150'],
+  portraitSize: ['small', 'balanced', 'large'], landscapeSize: ['small', 'balanced', 'large'],
+  buildDock: ['beside', 'above'], buildLabels: ['auto', 'names', 'icons'], objectiveButton: ['right', 'toolbar'],
+  touchFavorite: ['none', 'queue', 'details', 'groups', 'log', 'hide'],
+  hand: ['left', 'right'], quick: ['on', 'off'], scvTap: ['repair', 'enter', 'select'],
+  workerAction: ['attack', 'repair', 'gather', 'move'], holdDetails: ['on', 'off'],
+  haptics: ['on', 'off'], wake: ['on', 'off'], dialogue: ['auto', 'compact', 'full', 'audio'], tips: ['on', 'off'],
   textScale: ['100', '115', '130'], commandScale: ['90', '100', '115', '130'], wireHealth: ['on', 'off'],
   panelSide: ['right', 'left'], saveIndicator: ['pulse', 'quiet'], notificationTime: ['1200', '2200', '4000'],
   notificationPosition: ['top', 'bottom'], tooltipDelay: ['0', '250', '500'], palette: ['standard', 'accessible'],
@@ -68,6 +79,9 @@ export function resolveUIOptions(value, coarse, width = 0, height = 0) {
   return {
     ...options,
     classic,
+    mirrored: coarse && options.hand === 'left',
+    phone: coarse && Math.min(width, height) < 600,
+    dialogue: options.dialogue === 'auto' ? (coarse && Math.min(width, height) < 600 ? 'compact' : 'full') : options.dialogue,
     layout: classic ? 'grid' : options.layout,
     commands: classic ? 'full' : options.commands === 'auto' ? (coarse ? 'contextual' : 'full') : options.commands,
     buildings: classic ? 'split' : options.buildings === 'auto' ? (coarse ? 'strip' : 'split') : options.buildings,
@@ -94,11 +108,16 @@ export function writeUIOptions(storage, options) {
   return validated;
 }
 
-export function actionButtonSize(options, coarse, width) {
+export function actionButtonSize(options, coarse, width, height = width) {
   const columns = options.layout === 'grid' || options.buildings === 'split' ? 3 : 2;
   const available = Math.max(44, Math.floor((width - 40 - (columns - 1) * 4) / columns));
-  return Math.min(available, Math.max(coarse ? 44 : 36,
-    Math.round((coarse ? 64 : 56) * options.scale / 100 * (Number(options.commandScale || 100) / 100))));
+  const edge = Math.min(width, height);
+  const preset = width > height ? options.landscapeSize : options.portraitSize;
+  const base = !coarse ? 56 : edge >= 600 ? 64 : Math.max(48, Math.min(60, Math.round(edge * .14)));
+  const offset = !coarse ? 0 : preset === 'large' ? 8 : preset === 'small' ? -8 : 0;
+  const requested = Math.round((base + offset) * options.scale / 100 * (Number(options.commandScale || 100) / 100));
+  const ceiling = coarse ? Math.max(44, Math.floor((edge - 36) / 4)) : available;
+  return Math.min(available, ceiling, Math.max(coarse ? 44 : 36, requested));
 }
 
 export function resourceFontSize(options, width) {
@@ -116,7 +135,7 @@ export function minimapSize(options, coarse, width, height) {
 export function createGameMenu(onShow = () => {}) {
   const $ = id => document.getElementById(id);
   const panel = $('settings'), opener = $('settingsbtn'), content = $('settings-content');
-  const titles = { root: 'Game menu', objectives: 'Objectives', save: 'Save game', controls: 'Controls', gestures: 'Touch controls', more: 'Game settings' };
+  const titles = { root: 'Game menu', objectives: 'Objectives', save: 'Save game', controls: 'Controls', gestures: 'Touch controls', more: 'Game settings', log: 'Messages' };
   let page = 'root';
   const close = (restoreFocus = false) => {
     panel.style.display = 'none';
@@ -136,6 +155,7 @@ export function createGameMenu(onShow = () => {}) {
     content.scrollTop = 0;
     onShow();
     if (page === 'objectives') $('mission-objectives').open = true;
+    if (page === 'log') content.scrollTop = content.scrollHeight;
     (page === 'root' ? $('settings-close') : $('settings-back')).focus({ preventScroll: true });
   };
   const back = () => {
@@ -184,6 +204,7 @@ export function createInterfaceOptions() {
   const form = $('interface-options-form');
   const status = $('interface-options-status');
   const media = matchMedia('(pointer: coarse)');
+  const touchMenus = createTouchMenus(dialog, media);
   const compact = matchMedia('(max-width: 600px), (pointer: coarse) and (max-height: 600px)');
   const listeners = new Set();
   let saved, current, previousFocus, hooks = {}, lastObjectives, missionActive = false;
@@ -235,6 +256,22 @@ export function createInterfaceOptions() {
     body.dataset.objectives = options.objectives;
     body.dataset.pause = options.pause;
     body.dataset.appearance = options.appearance;
+    body.dataset.hand = options.mirrored ? 'left' : 'right';
+    body.dataset.dialogue = options.dialogue;
+    body.classList.toggle('phone', options.phone);
+    $('touch-tools').hidden = !media.matches || options.quick !== 'on';
+    body.dataset.buildDock = options.buildDock;
+    body.dataset.buildLabels = options.buildLabels;
+    body.dataset.objectiveButton = options.objectiveButton;
+    form.querySelector('[data-preference="objectiveButton"]').closest('label').hidden = options.objectives === 'menu';
+    $('touch-objectives').hidden = !media.matches || !missionActive || options.objectives === 'menu' || options.objectiveButton !== 'toolbar';
+    $('menu-log').hidden = !media.matches || !missionActive;
+    $('quick-log').hidden = !missionActive;
+    $('scv-help').textContent = {
+      repair: 'Tap to repair. Hold to enter a damaged bunker or transport if space is available.',
+      enter: 'Tap to board if possible, otherwise repair. Hold to repair instead.',
+      select: 'Tap to select your damaged unit. Hold to repair or use the Repair command.',
+    }[options.scvTap];
     body.dataset.labels = options.classic ? 'icons' : options.labels;
     body.dataset.palette = options.palette;
     body.dataset.wireHealth = options.wireHealth;
@@ -271,8 +308,10 @@ export function createInterfaceOptions() {
     if ($('mission-objectives').parentElement !== objectivesDock) objectivesDock.append($('mission-objectives'));
     $('settings-objectives').hidden = !missionActive || options.objectives !== 'menu';
     $('menu-objectives').hidden = !missionActive || options.objectives !== 'menu';
+    touchMenus.sync(options);
     body.style.setProperty('--ui-scale', options.scale / 100);
-    const size = actionButtonSize(options, media.matches, innerWidth);
+    const size = actionButtonSize(options, media.matches, innerWidth, innerHeight);
+    $('touch-size-hint').textContent = `Current target: ${size} px. UI size and command scale adjust both orientations. Minimum 44 px.`;
     body.style.setProperty('--action-size', `${size}px`);
     body.style.setProperty('--action-icon', `${Math.round(size * .55)}px`);
     refreshHUD();
@@ -311,6 +350,7 @@ export function createInterfaceOptions() {
     populate();
     previousFocus = document.activeElement;
     hooks.open?.();
+    touchMenus.open();
     dialog.showModal();
   };
   for (const button of document.querySelectorAll('[data-options-open]')) {
@@ -331,13 +371,15 @@ export function createInterfaceOptions() {
         ? 'Keyboard shortcuts' : 'Interface Options';
       const content = dialog.querySelector('.options-content');
       content.scrollTop = 0;
+      dialog.querySelector('.options-panels').scrollTop = 0;
+      touchMenus.tab();
       editor.render();
     };
     button.addEventListener('keydown', event => {
       const tabs = [...dialog.querySelectorAll('[data-options-tab]')].filter(tab => tab.getClientRects().length);
       let next;
-      if (event.key === 'ArrowRight') next = (tabs.indexOf(button) + 1) % tabs.length;
-      else if (event.key === 'ArrowLeft') next = (tabs.indexOf(button) + tabs.length - 1) % tabs.length;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (tabs.indexOf(button) + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (tabs.indexOf(button) + tabs.length - 1) % tabs.length;
       else if (event.key === 'Home') next = 0;
       else if (event.key === 'End') next = tabs.length - 1;
       else return;
@@ -430,7 +472,7 @@ export function createInterfaceOptions() {
     if (!dialog.open || event.code !== 'Escape') return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    dismiss();
+    if (!touchMenus.back()) dismiss();
   }, { capture: true });
   form.addEventListener('submit', event => {
     event.preventDefault();

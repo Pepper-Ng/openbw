@@ -91,11 +91,16 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 
 ### Mobile
 
-Landscape is the primary layout; portrait is supported with less room for the map.
+Touch screens use a dedicated HUD. In landscape, the mission list and launch panel sit side by side. In portrait, switch modes from the bottom bar. Open an Options category, then use the back arrow to edit other categories before applying changes. Tablets keep larger controls and side-by-side navigation.
 
 - Tap a friendly unit to select it. With a unit selected, tap ground, resources, or enemies for a contextual order.
 - Hold, then drag to box-select. Use two fingers to pan and pinch to zoom.
-- Action buttons show a name below the icon. Building-strip choices show icons and costs; split grids also show building names.
+- **Options > Actions** sets separate landscape and portrait button sizes. Small, Balanced and Large work with command scale and HUD size. Targets shrink to fit the available space down to 44 CSS pixels. **Command hand > Left** swaps commands and the minimap.
+- **Options > Controls** sets the SCV tap priority for damaged friendly mechanical units. Repair first is the default. Hold to board a damaged bunker or transport when possible. With Enter if possible, hold to repair instead. Select mode selects your own damaged unit; hold for repair. Explicit Repair remains available. Choose Attack, Repair, Gather or Move for the worker shortcut. Other actions stay in More.
+- Press and hold a command for details without issuing it. Tap the selection heading twice to center the camera. Use the ellipsis for queue mode, inspection, groups, messages or a temporary HUD collapse. Vibration and screen wake lock are opt-in and depend on browser support.
+- **Options > HUD** controls subtitles and instructional tips. Tap a subtitle to read the full message log. Objectives start collapsed on the right. Choose Expanded or Menu only, or replace the right tab with a toolbar icon.
+- **Options > Actions > Portrait construction** puts the combined building palette beside the minimap by default. Choose **Wide** for a full-width palette above it. Overflow pages keep Cancel accessible. **Building labels** can override the normal command labels.
+- **One-tap shortcut** pins queue mode, details, control groups, the mission log or HUD visibility next to Settings. You can keep the quick menu too.
 - Adaptive + Contextual essentials keeps workers and scouts in four reserved cells, and combat/caster commands in six where abilities need them. Stop remains in place while idle; common abilities retain their cells when unavailable or toggled.
 - Unarmed support units show Move instead of Attack when selected without armed units. Medics expose native targeted Heal; mixed Marine/Medic groups retain both Attack and Heal. Caster defaults come from fixed unit profiles rather than research order; empty transports keep a disabled Unload button.
 - **More** shows secondary commands such as explicit movement, worker repair/gathering and less common abilities. Back returns to the primary card. Native hotkeys remain available on either page.
@@ -141,7 +146,7 @@ The game menu opens separate views for Objectives, Save game, Controls and Game 
 
 ### Sandbox setups
 
-Use **Map preview, favorites & saved setups** to preview terrain on demand, filter maps or save named configurations. Previewing may load the game archives. Solo practice can set starting resources or reveal the map. These options do not apply to multiplayer. For a listed map use **Game settings > Restart sandbox** to launch the saved setup again.
+Use **Maps & saved setups** to preview terrain on demand, filter maps or save named configurations. Previewing may load the game archives. Solo practice can set starting resources or reveal the map. These options do not apply to multiplayer. For a listed map use **Game settings > Restart sandbox** to launch the saved setup again.
 
 Options preview immediately. **Apply** saves them in this browser; **Cancel** restores the previous settings. Opening Interface Options pauses a running single-player game and restores its previous pause state on close.
 
@@ -217,6 +222,8 @@ Once connected, lobby members can exchange short messages. The lobby shows peer 
 Games record a Brood War `.rep`; the game-over screen offers **Save replay**. An optional WebSocket bridge is a separate path; its build entry point is [web/build-bridge.sh](web/build-bridge.sh).
 
 ## Development Checks
+
+Set `OPENBW_BUNKER=1` with the prepared `terran03` mission to test SCV repair, entry and selection using a damaged bunker.
 
 Set `OPENBW_ENGINE=firefox` or `OPENBW_ENGINE=webkit` to run compatible browser tests with that engine instead of Chromium. For two-client WebRTC coverage, run the signalling server with `WEB_ROOT` pointing at the local web directory, `HOST=127.0.0.1` and a free `PORT`. Set `OPENBW_URL` to this server and `OPENBW_MULTIPLAYER=1` for the test run.
 

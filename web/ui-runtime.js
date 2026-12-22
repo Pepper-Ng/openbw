@@ -110,7 +110,7 @@ export function createHudTips(root, delay = () => 0) {
     if (!document.pointerLockElement && event.pointerType === 'mouse') show(event.target);
   });
   root.addEventListener('focusin', event => {
-    if (event.target.matches(':focus-visible')) show(event.target, true);
+    if (event.target.matches(':focus-visible') && !matchMedia('(pointer: coarse)').matches) show(event.target, true);
   });
   root.addEventListener('focusout', hide);
   root.addEventListener('click', hide, true);
