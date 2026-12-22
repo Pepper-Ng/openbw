@@ -1,3 +1,5 @@
+const { createTouchConsole } = await import('./classic-touch.js' + new URL(import.meta.url).search);
+
 export function classicHudActive(options, coarse, width, height) {
   return options.hud === 'classic' && !coarse && width >= 960 && height >= 640;
 }
@@ -97,11 +99,11 @@ export function classicFrameShape(rgba, width, height) {
   return { opening };
 }
 
-export function classicCommandPage(rows, requested) {
-  if (rows.length <= 9) return { rows, page: 0, pages: 1 };
+export function classicCommandPage(rows, requested, slots = 9) {
+  if (rows.length <= slots) return { rows, page: 0, pages: 1 };
   const cancel = rows.find(row => row.split('\t')[0] === '\x1b');
   const commands = rows.filter(row => row !== cancel);
-  const capacity = cancel ? 6 : 7;
+  const capacity = slots - (cancel ? 3 : 2);
   const pages = Math.ceil(commands.length / capacity);
   const page = Math.max(0, Math.min(pages - 1, requested));
   const result = commands.slice(page * capacity, (page + 1) * capacity);
@@ -190,7 +192,7 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
   const context = map.getContext('2d');
   const source = document.createElement('canvas'), sourceContext = source.getContext('2d');
   source.width = source.height = 0;
-  let active = false, artLoaded = false, lastArt = '', lastLayout = '', lastTitle = '', lastUnit = -2, pan = false, pointer = null;
+  let active = false, touch = false, artLoaded = false, lastArt = '', lastLayout = '', lastTitle = '', lastUnit = -2, pan = false, pointer = null;
   let minimapImage = null, shape = null;
   if (!x.openbw_set_external_minimap || !x.openbw_classic_frame || !x.openbw_set_hud_cursor ||
       !x.openbw_set_edge_scroll_direction)
@@ -198,6 +200,14 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
   const originalHud = $('hud');
   const radio = $('classic-radio'), movie = $('classic-movie'), portrait = $('classic-portrait-image');
   let drawRadio, player;
+  const clipArt = ctx => {
+    const pixels = ctx.getImageData(0, 0, art.width, art.height);
+    const rows = opaqueRows(pixels.data, art.width, 0, art.height);
+    const path = rows.flatMap((spans, row) => spans.map(([a, b]) => `M${a} ${row}H${b}V${row + 1}H${a}Z`)).join('');
+    art.style.clipPath = `path("${path}")`;
+  };
+  const mobile = createTouchConsole(console, art, source, clipArt, options);
+  wireInput.updateTouchConsole = mobile.update;
 
   const loadArt = () => {
     if (!artLoaded) {
@@ -232,10 +242,7 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
     }
     if (source.width) {
       for (const slice of layout.slices) ctx.drawImage(source, ...slice);
-      const pixels = ctx.getImageData(0, 0, art.width, art.height);
-      const rows = opaqueRows(pixels.data, art.width, 0, art.height);
-      const path = rows.flatMap((spans, row) => spans.map(([a, b]) => `M${a} ${row}H${b}V${row + 1}H${a}Z`)).join('');
-      art.style.clipPath = `path("${path}")`;
+      clipArt(ctx);
     } else {
       ctx.fillStyle = '#111923';
       ctx.fillRect(0, 0, art.width, art.height);
@@ -244,36 +251,50 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
         ${art.width - right}px 0, 100% 0, 100% 100%, 0 100%)`;
     }
   };
+  function resizeKeepingCenter() {
+    const width = x.openbw_framebuffer_width(), height = x.openbw_framebuffer_height();
+    wireInput.resize();
+    x.openbw_pan(Math.round((width - x.openbw_framebuffer_width()) / 2),
+      Math.round((height - x.openbw_framebuffer_height()) / 2));
+  }
   const apply = () => {
     const next = options.resolved.classic;
-    const changed = next !== active;
+    const changed = next !== active || options.resolved.classicTouch !== touch;
     active = next;
-    if (!active) player?.reset();
-    if (active) loadArt();
+    touch = options.resolved.classicTouch;
+    const enabled = active || touch;
+    if (changed) {
+      if (pointer !== null && map.hasPointerCapture(pointer)) map.releasePointerCapture(pointer);
+      pan = false; pointer = null;
+      lastArt = lastTitle = '';
+      mobile.reset();
+      player?.reset();
+      for (const id of ['classic-map-slot', 'classic-portrait']) $(id).removeAttribute('style');
+      map.ariaLabel = touch ? 'Minimap: tap or drag to pan, tap to target an active order' : 'Minimap: click or drag to pan; right-click to command';
+    }
+    if (enabled) loadArt();
     const metrics = classicHudMetrics(options.preferences, innerHeight, shape?.opening);
     document.body.style.setProperty('--classic-overlap', `${metrics.overlap}px`);
-    const layout = `${active}:${innerWidth}:${innerHeight}:${active ? `${metrics.height}:${metrics.overlap}` : 0}`;
+    console.hidden = !enabled;
+    $('touch-console-controls').hidden = !touch;
+    console.classList.toggle('selection-only', touch && options.resolved.consoleVisibility === 'selected');
+    if (changed) $('classic-page').textContent = '';
+    if (touch) mobile.update();
+    const layout = `${active}:${touch}:${innerWidth}:${innerHeight}:${active ? `${metrics.height}:${metrics.overlap}` : 0}:${touch ? document.body.style.getPropertyValue('--ct-reserve') : ''}`;
     const resized = layout !== lastLayout;
     lastLayout = layout;
-    console.hidden = !active;
-    x.openbw_set_external_minimap(active ? 1 : 0);
+    x.openbw_set_external_minimap(enabled ? 1 : 0);
     if (active) {
       if ($('card').parentElement !== $('classic-commands')) $('classic-commands').append($('card'));
       if ($('wires').parentElement !== $('classic-info')) $('classic-info').append($('wires'));
       if ($('status').parentElement !== $('classic-info')) $('classic-info').append($('status'));
       drawArt(metrics);
     } else {
-      if (pointer !== null && map.hasPointerCapture(pointer)) map.releasePointerCapture(pointer);
-      pan = false; pointer = null;
-      for (const id of ['status', 'wires', 'card']) if ($(id).parentElement !== originalHud) originalHud.append($(id));
+      const parent = touch ? $('touch-console-controls') : originalHud;
+      for (const id of ['status', 'wires', 'card']) if ($(id).parentElement !== parent) parent.append($(id));
       x.openbw_set_hud_cursor(0);
     }
-    if (changed || (active && resized)) {
-      const width = x.openbw_framebuffer_width(), height = x.openbw_framebuffer_height();
-      wireInput.resize();
-      x.openbw_pan(Math.round((width - x.openbw_framebuffer_width()) / 2),
-        Math.round((height - x.openbw_framebuffer_height()) / 2));
-    }
+    if (changed || (enabled && resized)) resizeKeepingCenter();
     wireInput.updateEdgeScrolling();
   };
   const position = (clientX, clientY) => {
@@ -283,13 +304,13 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
   };
   const input = (phase, clientX, clientY, button = 0, shift = false, ctrl = false) => {
     if (phase === 'up') { pan = false; pointer = null; wireInput.updateEdgeScrolling(); return; }
-    if (!active) return;
+    if (!active && !touch) return;
     if (phase === 'down' && ![0, 2].includes(button)) return;
     if (phase === 'move' && !pan) return;
     if (phase === 'down') pan = button === 0 && ![1, 4].includes(x.openbw_cursor());
     wireInput.updateEdgeScrolling();
     const [nx, ny] = position(clientX, clientY);
-    x.openbw_key(shift ? 1 : 0, 0, 225);
+    x.openbw_key(shift || (touch && wireInput.modes.queue) ? 1 : 0, 0, 225);
     x.openbw_key(ctrl ? 1 : 0, 0, 224);
     if (button === 2 || [1, 4].includes(x.openbw_cursor())) x.openbw_render(performance.now());
     x.openbw_external_minimap_pointer(nx, ny, button === 2 ? 3 : 1);
@@ -297,7 +318,7 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
     x.openbw_render(performance.now());
   };
   map.addEventListener('pointerdown', event => {
-    if (![0, 2].includes(event.button)) return;
+    if (pointer !== null || ![0, 2].includes(event.button)) return;
     event.preventDefault();
     pointer = event.pointerId;
     map.setPointerCapture(pointer);
@@ -314,10 +335,13 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
   $('classic-menu').onclick = event => { event.stopPropagation(); $('settingsbtn').click(); };
   return {
     apply,
+    visibilityChanged() { if (touch) resizeKeepingCenter(); },
     get active() { return active; },
+    get commandSlots() { return touch ? mobile.commandSlots : 9; },
     get minimapPanning() { return pan; },
     render(localOrder) {
-      if (!active) return;
+      if (!active && !touch) return;
+      if (touch && document.body.classList.contains('hud-hidden')) return;
       const pointer = x.openbw_external_minimap();
       const width = x.openbw_external_minimap_width(), height = x.openbw_external_minimap_height();
       if (pointer && width && height) {
@@ -327,14 +351,14 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
         }
         minimapImage.data.set(new Uint8Array(x.memory.buffer, pointer, width * height * 4));
         context.putImageData(minimapImage, 0, 0);
-        const size = classicHudMetrics(options.preferences, innerHeight).minimap;
+        const size = touch ? mobile.mapSize : classicHudMetrics(options.preferences, innerHeight).minimap;
         map.style.width = `${size * width / Math.max(width, height)}px`;
         map.style.height = `${size * height / Math.max(width, height)}px`;
       }
-      const heading = $('card').querySelector('.card-heading')?.innerHTML || '';
+      const heading = active ? $('card').querySelector('.card-heading')?.innerHTML || '' : '';
       const selectedName = $('wires').firstElementChild?.dataset.name || '';
       const titleKey = `${selectedName}\n${heading}`;
-      if (titleKey !== lastTitle) {
+      if (active && titleKey !== lastTitle) {
         const content = document.createElement('template');
         content.innerHTML = heading;
         const title = content.content.querySelector('.title');
@@ -354,9 +378,11 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
         $('classic-unit-details').replaceChildren(content.content);
         lastTitle = titleKey;
       }
-      console.dataset.selection = $('wires').children.length > 1 ? 'group' : 'single';
-      const unit = x.openbw_selected_unit_type();
-      const mode = options.resolved.portraits;
+      const count = $('wires').childElementCount;
+      const selection = count > 1 ? 'group' : count || active ? 'single' : 'none';
+      if (console.dataset.selection !== selection) console.dataset.selection = selection;
+      const unit = touch && (!mobile.portrait || !count) ? -1 : x.openbw_selected_unit_type();
+      const mode = touch ? options.resolved.touchPortrait : options.resolved.portraits;
       const id = $('wires').firstElementChild?.dataset.id;
       let playing = false;
       if (unit >= 0 && mode === 'archive') {

@@ -102,7 +102,7 @@ export function resolveTouchAction(engine, prefs, px, py, held, queued) {
   return !held && prefs.groundTap === 'attack-move' && engine.openbw_touch_attack_move?.(px, py, queued) ? 2 : 0;
 }
 
-export function setupTouch({ options, engine, menu, enabled, inGame, session, modes, read, notify }) {
+export function setupTouch({ options, engine, menu, enabled, inGame, session, modes, read, notify, visibilityChanged }) {
   const card = $('card'), panel = $('quick-panel'), tools = $('touch-tools');
   const detail = $('command-detail');
   const layoutBuildings = createBuildTray(card, options, enabled);
@@ -115,8 +115,10 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session, mo
     tools.ariaExpanded = 'false';
   };
   function showHud() {
+    if (!document.body.classList.contains('hud-hidden')) return;
     document.body.classList.remove('hud-hidden');
     $('restore-hud').hidden = true;
+    visibilityChanged();
   }
   const clear = () => {
     collapse();
@@ -167,6 +169,7 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session, mo
     modes.reset();
     document.body.classList.add('hud-hidden');
     $('restore-hud').hidden = false;
+    visibilityChanged();
   };
   $('restore-hud').onclick = showHud;
   for (const [button, page] of [['quick-log', 'log'], ['quick-groups', 'controls']]) {

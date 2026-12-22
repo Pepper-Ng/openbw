@@ -870,7 +870,7 @@
     height: calc(32px * var(--classic-scale)) !important; padding: 0; margin: 0; border: 0; background: transparent; box-sizing: border-box; }
   #classic-info #wires canvas.big { width: calc(64px * var(--classic-scale)) !important;
     height: calc(64px * var(--classic-scale)) !important; }
-  #classic-console[data-selection="group"] #wires { top: calc(8px * var(--classic-scale));
+  #classic-console[data-selection="group"] #classic-info #wires { top: calc(8px * var(--classic-scale));
     width: calc(213px * var(--classic-scale)); height: calc(71px * var(--classic-scale));
     grid-template-columns: repeat(6, calc(33px * var(--classic-scale))); grid-auto-rows: calc(34px * var(--classic-scale));
     gap: calc(3px * var(--classic-scale)); }
@@ -1113,6 +1113,7 @@
     <canvas id="classic-movie" width="60" height="56" hidden></canvas>
   </div>
   <section id="classic-commands" aria-label="Unit commands"></section>
+  <div id="touch-console-controls" hidden></div>
   <span id="classic-page" aria-live="polite"></span>
 </aside>
 <div id="toast"></div>
@@ -1518,6 +1519,17 @@
         </section>
         <section id="options-hud" role="tabpanel" aria-labelledby="tab-hud" hidden>
           <h3>Size and visibility</h3>
+          <div class="touch-options" id="touch-hud-options">
+            <label>Landscape HUD<select data-preference="touchHud"><option value="compact">Compact</option><option value="classic">Classic Touch</option></select></label>
+            <p id="touch-console-hint"></p>
+            <div id="touch-console-options" hidden>
+              <label>Command buttons<select data-preference="consoleButtons"><option value="icons">Classic icons</option><option value="actions">Use Actions labels</option></select></label>
+              <label>Unit portraits<select data-preference="touchPortrait"><option value="hidden">Hidden</option><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars</option></select></label>
+              <label>Console height<select data-preference="consoleHeight"><option value="low">Low</option><option value="balanced">Balanced</option><option value="large">Large</option></select></label>
+              <label>Show console<select data-preference="consoleVisibility"><option value="always">Always</option><option value="selected">With selection</option></select></label>
+              <p>Classic Touch uses the full 3×3 card and separate building grids. Hold an icon for its name and cost. Text-only mode takes priority.</p>
+            </div>
+          </div>
           <div class="touch-options">
             <label>Mission dialogue<select data-preference="dialogue"><option value="auto">Automatic</option><option value="compact">Compact subtitles</option><option value="full">Full dialogue</option><option value="audio">Audio only</option></select></label>
             <label>Instructional tips<select data-preference="tips"><option value="on">Show touch tips</option><option value="off">Hide</option></select></label>

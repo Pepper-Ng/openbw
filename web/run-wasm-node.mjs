@@ -205,6 +205,38 @@ if (process.argv[2] === '--test-interface') {
   for (const [coarse, width, height] of [[true, 1440, 900], [false, 959, 900], [false, 1440, 639]])
     assert.equal(classicHudActive({ hud: 'classic' }, coarse, width, height), false, 'Classic must not displace mobile or undersized layouts');
   assert.equal(classicHudActive({ hud: 'compact' }, false, 1440, 900), false);
+  const { touchConsoleLayout } = await import('./classic-touch.js');
+  const touchPrefs = { touchHud: 'classic', consoleHeight: 'balanced' };
+  for (const [coarse, width, height, expected] of [[true, 568, 320, true], [true, 1024, 768, true],
+    [true, 390, 844, false], [true, 640, 640, false], [false, 1440, 900, false]]) {
+    const resolved = resolveUIOptions(touchPrefs, coarse, width, height);
+    assert.equal(resolved.classicTouch, expected);
+    assert.equal(resolved.classic, false, 'Touch preference never activates desktop Classic');
+    assert.equal(resolveUIOptions({}, coarse, width, height).classicTouch, false);
+    assert.equal(resolveUIOptions({hud: 'classic'}, coarse, width, height).classicTouch, false);
+    if (!expected) continue;
+    assert.deepEqual([resolved.layout, resolved.commands, resolved.buildings, resolved.unavailable, resolved.consoleButtons],
+      ['grid', 'full', 'split', 'show', 'icons']);
+    for (const mirrored of [false, true]) {
+      const layout = touchConsoleLayout(width, height, {...resolved, mirrored}, 84, 180, 130);
+      assert.ok(layout.cell >= 44 && layout.height <= height - 130);
+      assert.equal(layout.commands.height, 3 * layout.cell + 8);
+      const panels = [layout.minimap, layout.info, layout.portrait, layout.commands];
+      if (mirrored) panels.reverse();
+      for (const [index, panel] of panels.entries()) {
+        assert.ok(panel.x >= 0 && panel.x + panel.width <= width);
+        if (index) assert.ok(panels[index - 1].x + panels[index - 1].width <= panel.x);
+      }
+      const fullTouch = resolveUIOptions({...touchPrefs, touchConsole: 'adaptive', commands: 'contextual',
+        buildings: 'strip', unavailable: 'hide'}, true, 640, 360);
+      assert.deepEqual([fullTouch.commands, fullTouch.buildings, fullTouch.unavailable], ['full', 'split', 'hide'],
+        'Older touch profiles get the full card without changing the explicit locked-button preference');
+      assert.equal(touchConsoleLayout(568, 290, fullTouch, 50, 96, 130).rows, 3);
+      assert.equal(touchConsoleLayout(568, 289, fullTouch, 50, 96, 130).rows, 2);
+    }
+  }
+  const upright = resolveUIOptions(touchPrefs, true, 320, 568);
+  assert.deepEqual([upright.layout, upright.commands, upright.buildings], ['adaptive', 'contextual', 'strip']);
   const edgeCases = [[720, 0, 1], [1439, 0, 2], [1439, 450, 3], [1439, 899, 4],
     [720, 899, 5], [0, 899, 6], [0, 450, 7], [0, 0, 8], [720, 450, 0],
     [720, 798, 0], [720, 893, 0], [720, 894, 5], [720, 5, 1], [720, 6, 0],
@@ -284,6 +316,9 @@ if (process.argv[2] === '--test-interface') {
   }
   assert.equal(seen.size, commands.length, 'Paging must retain every action');
   assert.equal(classicCommandPage(commands.slice(0, 9), 3).pages, 1);
+  const shortPages = [0, 1, 2].map(page => classicCommandPage([...commands.slice(0, 8), cancel], page, 6));
+  assert.ok(shortPages.every(page => page.rows.length === 6 && page.rows.at(-1) === cancel));
+  assert.deepEqual(shortPages.flatMap(page => page.rows.filter(row => commands.includes(row))), commands.slice(0, 8));
   const storage = { getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value) };
   assert.deepEqual(readUIOptions(storage), DEFAULT_UI_OPTIONS);
   for (const key of ['volume', 'effects', 'narration']) {

@@ -161,9 +161,18 @@ Options preview immediately. **Apply** saves them in this browser; **Cancel** re
 
 Automatic menu defaults follow the screen's pointer profile, not the most recent mouse or touch event. Switching devices therefore does not change explicitly configured menus.
 
+### Classic Touch (landscape only)
+
+On a touchscreen, choose **Options > HUD > Landscape HUD > Classic Touch** and select **Apply**. Compact is the default. Turning the device upright restores Compact; rotating back restores the chosen landscape HUD. The desktop HUD preference is independent.
+
+- Classic Touch uses the full 3×3 command card and separate Basic and Advanced building grids. All available commands fit on one page for up to nine actions. Very short screens use two rows when three 44-pixel rows cannot fit. Overflow pages keep Cancel accessible. Compact retains your custom layouts and More menu.
+- **Classic icons** places the command icons directly in the console frame. Hold an icon for its name, requirements and cost. Choose **Use Actions labels** to use your usual label settings. Text-only mode and high contrast still work.
+- Choose the console height, show the frame always or only with a selection, and choose hidden, static or animated portraits. The portrait window yields space to controls on very narrow screens. The race frame and optional animations use the same game files as the desktop console.
+- Tap or drag the minimap to pan. With an order active, tap the minimap to target it. Use **Options > Actions** for button size, command hand and labels. Hold a command for details. **Hide HUD** temporarily restores the full battlefield.
+
 ### Classic Desktop Console
 
-Select **Options > HUD > Desktop HUD > Classic console** for an optional desktop interface. Compact remains the default. Classic requires a mouse/trackpad viewport of at least 960 x 640; smaller windows and touch screens keep the compact interface without losing the saved preference.
+Select **Options > HUD > Desktop HUD > Classic console** for an optional desktop interface. Compact remains the default. Desktop Classic requires a mouse/trackpad viewport of at least 960 x 640. Smaller windows use Compact without losing the saved preference.
 
 - Original Terran, Zerg and Protoss console frames load from the game archives already opened by the engine. Artwork is never bundled with the web files. If a frame is missing, Options reports that the classic layout is using built-in styling.
 - The minimap sits at bottom-left, unit wireframes/status in the middle, and a 3x3 command card at bottom-right. Panel contents use the original dialog coordinates. Widescreen layouts extend only the center panel, preserving frame corners and side-panel proportions.

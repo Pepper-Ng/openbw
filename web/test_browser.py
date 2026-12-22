@@ -266,6 +266,149 @@ class BrowserUI(unittest.TestCase):
         page.click("#options-cancel")
         expect(radio).to_be_visible()
 
+    def test_classic_touch_opt_in(self):
+        page = self.open_page(640, 360, True)
+        page.tap("#start-navigation button")
+        page.tap("#tab-hud")
+        expect(page.locator('[data-setting="touchHud"] [data-choice="compact"]')).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#touch-console-options")).to_be_hidden()
+        page.tap('[data-setting="touchHud"] [data-choice="classic"]')
+        page.tap("#options-apply")
+        page.reload()
+        self.sandbox(page)
+        expect(page.locator("#classic-frame")).to_be_visible()
+        expect(page.locator("#classic-menu")).to_be_hidden()
+        page.wait_for_function("window.__bw?.x.openbw_idle_workers(0)>0")
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        page.tap('#card [aria-label="Cancel"]')
+        buttons = page.locator("#touch-console-controls #card button")
+        expect(page.locator('#card [aria-label="Advanced"]')).to_be_visible()
+        expect(buttons).to_have_count(9)
+        self.assertEqual(buttons.evaluate_all("els => els.map(el => el.ariaLabel)"),
+                         ["Move", "Stop", "Attack", "Hold", "Patrol", "Gather", "Repair", "Build", "Advanced"])
+        self.assertTrue(buttons.evaluate_all("""buttons => buttons.every((button, index) => {
+          const icon = button.querySelector('img.ico');
+          if (!icon?.naturalWidth || button.querySelector('.lbl').offsetHeight) return false;
+          const r = button.getBoundingClientRect(), i = icon.getBoundingClientRect();
+          return getComputedStyle(button).backgroundColor === 'rgba(0, 0, 0, 0)' &&
+            button.offsetLeft === (index % 3) * (r.width + 4) &&
+            button.offsetTop === Math.floor(index / 3) * (r.height + 4) &&
+            Math.abs(i.left + i.width / 2 - r.left - r.width / 2) < 1 &&
+            Math.abs(i.top + i.height / 2 - r.top - r.height / 2) < 1;
+        })"""))
+        expect(page.locator("#classic-portrait-image")).to_be_visible()
+        self.assert_touch_targets(page, "#card button,#classic-minimap,#wires canvas")
+        page.tap('#card [aria-label="Advanced"]')
+        expect(page.locator('#card [aria-label="Factory"]')).to_be_visible()
+        expect(page.locator('#card [aria-label="Cancel"] img.ico')).to_be_visible()
+        page.tap('#card [aria-label="Cancel"]')
+        page.tap("#touch-tools")
+        page.tap("#quick-hide")
+        expect(page.locator("#classic-console")).to_be_hidden()
+        expect(page.locator("#screen")).to_have_attribute("height", "360")
+        page.tap("#restore-hud")
+        page.tap('#card [aria-label="Build"]')
+        expect(page.locator('#card [aria-label="Supply Depot"]')).to_be_visible()
+        expect(buttons).to_have_count(9)
+        self.assert_touch_targets(page, "#card button,#classic-minimap")
+        page.tap('#card [aria-label="Supply Depot"]')
+        expect(page.locator('#card [aria-label="Confirm"]')).to_be_visible()
+        page.set_viewport_size({"width": 360, "height": 640})
+        expect(page.locator("#classic-console")).to_be_hidden()
+        expect(page.locator('#hud #card [aria-label="Cancel"]')).to_be_visible()
+        page.tap('#card [aria-label="Cancel"]')
+        page.set_viewport_size({"width": 640, "height": 360})
+        expect(page.locator('#touch-console-controls #card [aria-label="Build"]')).to_be_visible()
+        page.tap("#settingsbtn")
+        page.tap("#settings [data-options-open]")
+        page.tap("#tab-hud")
+        page.tap('[data-setting="consoleButtons"] [data-choice="actions"]')
+        expect(page.locator('#card [aria-label="Build"] .lbl')).to_be_visible()
+        page.tap('[data-setting="touchHud"] [data-choice="compact"]')
+        expect(page.locator("#classic-console")).to_be_hidden()
+        page.tap("#options-cancel")
+        expect(page.locator("#classic-console")).to_be_visible()
+        expect(page.locator('#card [aria-label="Build"] .lbl')).to_be_hidden()
+        self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('openbw-interface-v1')).options.hud"), "compact")
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_classic_touch_army(self):
+        page = self.open_page(640, 360, True, touchHud="classic", touchPortrait="radio")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        expect(page.locator("#classic-radio")).to_be_visible()
+        self.assertEqual(page.locator("#card button").evaluate_all("els => els.map(el => el.ariaLabel)"),
+                         ["Move", "Stop", "Attack", "Hold", "Patrol", "Stim Pack"])
+        tiles = page.locator("#wires canvas")
+        expect(tiles).to_have_count(5)
+        self.assert_touch_targets(page, "#card button,#classic-minimap,#wires canvas,#mission-objectives summary")
+        tiles.nth(2).tap()
+        expect(tiles).to_have_count(1)
+        minimap = page.locator("#classic-minimap")
+        camera = "()=>[0,1].map(i=>window.__bw.x.openbw_camera(i))"
+        start = page.evaluate(camera)
+        minimap.tap()
+        page.wait_for_function("p=>p.some((v,i)=>window.__bw.x.openbw_camera(i)!==v)", arg=start)
+        page.tap('#card [aria-label="Attack"]')
+        expect(page.locator('#card [aria-label="Cancel"]')).to_be_visible()
+        before = page.evaluate(camera)
+        minimap.tap(position={"x": 10, "y": 10})
+        expect(page.locator('#card [aria-label="Attack"]')).to_be_visible()
+        self.assertEqual(before, page.evaluate(camera))
+
+    def test_classic_touch_traditional(self):
+        page = self.open_page(568, 320, True, touchHud="classic", touchConsole="adaptive",
+                              hand="left", consoleVisibility="selected", touchPortrait="hidden",
+                              scale=150, minimap=200, commandScale="130")
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_idle_workers(0)>0")
+        expect(page.locator("#classic-frame")).to_be_hidden()
+        expect(page.locator("#classic-minimap")).to_be_visible()
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        expect(page.locator("#classic-frame")).to_be_visible()
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Move"]')).to_be_visible()
+        expect(page.locator("#classic-portrait")).to_be_hidden()
+        for width, height in [(568, 320), (844, 390), (1024, 768)]:
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(280)
+            self.assert_touch_targets(page, "#card button,#classic-minimap,#wires canvas")
+            self.assertTrue(page.evaluate("""() => {
+              const grid = document.querySelector('#card .command-grid');
+              return getComputedStyle(grid).gridTemplateColumns.split(' ').length === 3 &&
+                getComputedStyle(grid).gridTemplateRows.split(' ').length === 3 &&
+                grid.querySelectorAll('button').length === 9 &&
+                grid.getBoundingClientRect().right < document.querySelector('#classic-minimap').getBoundingClientRect().left;
+            }"""))
+
+    @unittest.skipUnless(os.getenv("OPENBW_BUNKER"), "Requires prepared terran03 mission")
+    def test_classic_touch_short_card(self):
+        page = self.open_page(568, 260, True, touchHud="classic", objectives="expanded")
+        page.goto(BASE + "?campaign-debug=1&mission=terran03&autostart=1")
+        page.tap("#briefing-begin")
+        page.wait_for_selector("#mission-countdown")
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        seen = set()
+        for n in range(1, 4):
+            expect(page.locator("#classic-page")).to_have_text(f"{n}/3")
+            expect(page.locator('#card [aria-label="Cancel"]')).to_be_visible()
+            self.assert_touch_targets(page, "#card button,#classic-minimap,#mission-objectives summary")
+            seen.update(page.locator('#card [data-building="true"]').evaluate_all("els => els.map(el=>el.ariaLabel)"))
+            if n < 3:
+                page.tap('#card [aria-label="Next"]')
+        self.assertEqual(len(seen), 8)
+        page.set_viewport_size({"width": 568, "height": 320})
+        expect(page.locator("#card button")).to_have_count(9)
+        expect(page.locator("#classic-page")).to_have_text("")
+        page.tap('#card [aria-label="Cancel"]')
+        expect(page.locator('#card [aria-label="Advanced"]')).to_be_visible()
+
     def test_touch_and_preferences(self):
         page = self.open_page(390, 844, True)
         page.tap("#start-navigation button")

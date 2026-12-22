@@ -56,6 +56,10 @@ export function createTouchMenus(dialog, coarse) {
   choiceRow('portraitSize', ['Small', 'Balanced', 'Large']);
   choiceRow('hand', []);
   choiceRow('buildDock', ['Beside map', 'Wide']);
+  choiceRow('touchHud', []);
+  choiceRow('consoleButtons', []);
+  choiceRow('consoleHeight', []);
+  choiceRow('consoleVisibility', []);
   choiceRow('objectiveButton', ['Right tab', 'Toolbar']);
   choiceRow('objectives', ['Collapsed', 'Expanded', 'Menu only']);
   for (const [key, text] of Object.entries(sectionTitles)) {

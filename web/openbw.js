@@ -725,6 +725,11 @@ function wireInput(canvas, x) {
   };
   let lastHUDLayout = '';
   function updateHUDPlacement() {
+    if (interfaceOptions.resolved.classicTouch) {
+      lastHUDLayout = '';
+      wireInput.updateTouchConsole?.();
+      return;
+    }
     const canvasBounds = canvas.getBoundingClientRect();
     const scaleX = canvasBounds.width / x.openbw_framebuffer_width();
     const scaleY = canvasBounds.height / x.openbw_framebuffer_height();
@@ -827,7 +832,7 @@ function wireInput(canvas, x) {
   let layoutDirty = true;
   const invalidateLayout = () => { layoutDirty = true; };
   const layoutObserver = new ResizeObserver(invalidateLayout);
-  for (const id of ['screen','card','wires','status','resources','topbar','mission-hud','mission-objectives','mission-countdown','mission-leaderboard'])
+  for (const id of ['screen','card','wires','status','resources','topbar','mission-hud','mission-objectives','mission-countdown','mission-leaderboard','classic-console'])
     layoutObserver.observe($(id));
   interfaceOptions.subscribe(invalidateLayout);
   $('mission-objectives').addEventListener('toggle', invalidateLayout);
@@ -2043,7 +2048,7 @@ async function boot(session) {
     createPlayer: getPortraitPlayer });
   const touchUI = setupTouch({options: interfaceOptions, engine: x, menu: gameMenu, enabled: coarsePointer, modes: wireInput.modes,
     inGame: () => !briefingActive && !gameOverShown && !sessionFailed && !recovering, session,
-    read: readCString, notify: wireInput.shortcutError});
+    read: readCString, notify: wireInput.shortcutError, visibilityChanged: classicHud.visibilityChanged});
   classicHud.apply();
 
   const missionDecoder = new TextDecoder('windows-1252');
@@ -2377,6 +2382,8 @@ async function boot(session) {
     const options = interfaceOptions.resolved;
     const strip = options.buildings === 'strip';
     const classic = classicHud.active;
+    const paged = classic || options.classicTouch;
+    const slots = paged ? classicHud.commandSlots : 0;
     const live = wireInput.shortcuts(text);
     const cursor = x.openbw_cursor();
     const targeting = cursor === 1 || cursor === 2 || cursor === 4;
@@ -2384,11 +2391,11 @@ async function boot(session) {
     const pinMove = useCompact && options.groundTap === 'attack-move' && x.openbw_touch_attack_move_available?.() === 1;
     const compact = useCompact
       ? compactCommands(live.rows.filter(row => !strip || !row.command.startsWith('advanced-menu:')), live.context, pinMove, options.workerAction, options.layouts) : null;
-    const selection = compact || classic ? readCString(x.openbw_wires()).split('\n').filter(Boolean).map(row => row.split('\t')[0]).join(',') : '';
+    const selection = compact || paged ? readCString(x.openbw_wires()).split('\n').filter(Boolean).map(row => row.split('\t')[0]).join(',') : '';
     const context = compact ? `${live.context}|${selection}|${pinMove}` : '';
     if (context !== moreContext || !compact) moreCommands = false;
     moreContext = context;
-    const pageContext = classic ? `${live.context}|${selection}` : '';
+    const pageContext = paged ? `${live.context}|${selection}|${slots}` : '';
     if (pageContext !== classicContext) classicPage = 0;
     classicContext = pageContext;
     cardEl.classList.toggle('compact-card', !!compact);
@@ -2419,11 +2426,11 @@ async function boot(session) {
     }
     document.body.classList.toggle('touch-building-menu', strip &&
       ['Build', 'Advanced Build'].includes(text.split('\n')[0].split('\t')[0]));
-    const presentation = mobile + '\n' + strip + '\n' + moreCommands + '\n' + context + '\n' + classic + ':' + classicPage + '\n' +
+    const presentation = mobile + '\n' + strip + '\n' + moreCommands + '\n' + context + '\n' + pageContext + ':' + classicPage + '\n' +
       (compact ? live.rows.map(row => row.fields.join('\t')).join('\n') : '') + '\n' + text;
     if (presentation === lastCard) return;
     lastCard = presentation;
-    if (!text) { cardEl.innerHTML = ''; lastBtnSig = null; return; }
+    if (!text) { cardEl.innerHTML = ''; $('classic-page').textContent = ''; lastBtnSig = null; return; }
     const lines = text.split('\n');
     if (compact) {
       const synthetic = (id, label) => ['', label, '1', '-1', '0', '0', '1', '', '', '0', id].join('\t');
@@ -2442,8 +2449,8 @@ async function boot(session) {
       commands.sort((left, right) => touchBuildOrder.indexOf(left.split('\t')[3]) - touchBuildOrder.indexOf(right.split('\t')[3]));
       lines.splice(1, lines.length - 1, ...commands);
     } else touchBuildOrder = [];
-    if (classic) {
-      const page = classicCommandPage(lines.slice(1), classicPage);
+    if (paged) {
+      const page = classicCommandPage(lines.slice(1), classicPage, slots);
       classicPage = page.page;
       $('classic-page').textContent = page.pages > 1 ? `${page.page + 1}/${page.pages}` : '';
       lines.splice(1, lines.length - 1, ...page.rows);
@@ -2458,9 +2465,10 @@ async function boot(session) {
     const t0 = lines[0].split('\t');
     cardEl.classList.toggle('building-menu', t0[0] === 'Build' || t0[0] === 'Advanced Build');
     let titleHtml = `<span class="title">${t0[0]}</span>`;
-    if (mobile && selection.split(',').length > 1) titleHtml += `<span class="stat">×${selection.split(',').length}</span>`;
-    if (t0[1]) titleHtml += `<span class="stat">${t0[1]}</span>`;
-    if (t0[2]) titleHtml += `<span class="stat">${t0[2]}</span>`;
+    const group = mobile && selection.includes(',');
+    if (group) titleHtml += `<span class="stat">×${selection.split(',').length}</span>`;
+    if (t0[1] && !(options.classicTouch && group)) titleHtml += `<span class="stat">${t0[1]}</span>`;
+    if (t0[2] && !(options.classicTouch && group)) titleHtml += `<span class="stat">${t0[2]}</span>`;
     if (t0[3]) titleHtml += `<span class="fx">${t0[3]}</span>`;   // status effects (blind, parasite, …)
     const shortcutSettings = interfaceOptions.preferences.hotkeys;
     const keyHints = new Map(shortcuts.activeShortcuts(live.rows, shortcutSettings, live.visible).map(row => [row.id, row.chord]));
@@ -2487,7 +2495,7 @@ async function boot(session) {
         : f[10] === 'ui-back' || f[10] === 'ui-page-prev' ? '<i class="ico" data-lucide="arrow-left"></i>'
         : f[10] === 'ui-page-next' ? '<i class="ico" data-lucide="arrow-right"></i>'
         : mobile && f[1] === 'Confirm' ? '<i class="ico" data-lucide="check"></i>'
-        : mobile && f[1] === 'Cancel' ? '<i class="ico" data-lucide="x"></i>'
+        : mobile && f[1] === 'Cancel' && !(options.classicTouch && url) ? '<i class="ico" data-lucide="x"></i>'
         : url ? `<img class="ico" src="${url}">` : '';
       const esc27 = f[0].charCodeAt(0) === 27;
       const dataKey = esc27 ? '&#27;' : f[0];
@@ -2518,7 +2526,7 @@ async function boot(session) {
       const labelHTML = index < 0 ? esc(label)
         : `${esc(label.slice(0, index))}<b class="shortcut-character">${esc(label[index])}</b>${esc(label.slice(index + 1))}`;
       const popupLabel = classic ? `${labelHTML}${badgeText ? ` (${esc(badgeText)})` : ''}` : esc(label);
-      const popup = (classic || desc || costInner || requirement)
+      const popup = (paged || desc || costInner || requirement)
         ? `<span class="cost"><div class="d">${popupLabel}</div>${desc ? `<div class="d">${esc(desc)}</div>` : ''}${requirement}${costInner ? `<div>${costInner}</div>` : ''}</span>`
         : '';
       const badge = badgeText ? `<span class="shortcut-hint">${esc(badgeText)}</span>` : '';

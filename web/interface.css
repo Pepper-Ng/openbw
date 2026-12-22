@@ -271,12 +271,12 @@ body[data-wire-health="on"] #wires canvas {
   #hud #card .cmd:not(.inspect) .cost, #classic-commands #card .cmd:not(.inspect) .cost { display: none; }
   body[data-command-layout="adaptive"] #hud #card:not(.building-menu) .cmd { min-height: 30px; padding-inline: 9px; gap: 6px; }
 }
-body[data-appearance="contrast"] :is(#hud,#classic-commands) #card .cmd,
+body[data-appearance="contrast"] :is(#hud,#classic-commands,#touch-console-controls) #card .cmd,
 body[data-appearance="contrast"] :is(#topbar button,#options-preview span) {
   background: #050b10; color: white; box-shadow: inset 0 0 0 2px #aac9db; font-weight: 600;
 }
-body[data-appearance="contrast"] :is(#hud,#classic-commands) #card .cmd.off { color: #ccc; opacity: 1; outline: 1px dashed #bbb; outline-offset: -2px; box-shadow: none; }
-body[data-appearance="contrast"] :is(#hud,#classic-commands) #card .cmd:is(.active,.virtual-hover,:hover,:focus-visible) {
+body[data-appearance="contrast"] :is(#hud,#classic-commands,#touch-console-controls) #card .cmd.off { color: #ccc; opacity: 1; outline: 1px dashed #bbb; outline-offset: -2px; box-shadow: none; }
+body[data-appearance="contrast"] :is(#hud,#classic-commands,#touch-console-controls) #card .cmd:is(.active,.virtual-hover,:hover,:focus-visible) {
   background: #134568; box-shadow: inset 0 0 0 2px #fbd370;
 }
 @media (pointer: coarse) {

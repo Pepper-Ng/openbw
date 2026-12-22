@@ -25,6 +25,8 @@ export const DEFAULT_UI_OPTIONS = Object.freeze({
   eventCamera: 'off', briefingStart: 'pause',
   dialogue: 'auto', tips: 'on',
   hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
+  touchHud: 'compact', consoleButtons: 'icons', touchPortrait: 'static',
+  consoleHeight: 'balanced', consoleVisibility: 'always',
   edgeSpeed: '16', sensitivity: '100', middlePan: 'on', bars: 'selected', workers: 'menu',
   groups: 'menu', labels: 'both', selectionScale: '100', textScale: '100', commandScale: '100',
   wireHealth: 'off', panelSide: 'right', saveIndicator: 'pulse', notificationTime: '2200',
@@ -46,6 +48,9 @@ const choices = {
   placement: ['outline', 'camera'],
   groundTap: ['move', 'attack-move'],
   hud: ['compact', 'classic'],
+  touchHud: ['compact', 'classic'], consoleButtons: ['icons', 'actions'],
+  touchPortrait: ['hidden', 'static', 'archive', 'radio'],
+  consoleHeight: ['low', 'balanced', 'large'], consoleVisibility: ['always', 'selected'],
   portraits: ['static', 'archive', 'radio'],
   briefingPortraits: ['auto', 'archive', 'static'],
   edgeSpeed: ['0', '8', '16', '24', '32'], sensitivity: ['50', '75', '100', '125', '150', '200'],
@@ -94,16 +99,18 @@ export function validateUIOptions(value) {
 export function resolveUIOptions(value, coarse, width = 0, height = 0) {
   const options = validateUIOptions(value);
   const classic = classicHudActive(options, coarse, width, height);
+  const classicTouch = coarse && width > height && height > 0 && options.touchHud === 'classic';
+  const traditional = classic || classicTouch;
   return {
     ...options,
-    classic,
+    classic, classicTouch,
     mirrored: coarse && options.hand === 'left',
     phone: coarse && Math.min(width, height) < 600,
     dialogue: options.dialogue === 'auto' ? (coarse && Math.min(width, height) < 600 ? 'compact' : 'full') : options.dialogue,
-    layout: classic ? 'grid' : options.layout,
-    commands: classic ? 'full' : options.commands === 'auto' ? (coarse ? 'contextual' : 'full') : options.commands,
-    buildings: classic ? 'split' : options.buildings === 'auto' ? (coarse ? 'strip' : 'split') : options.buildings,
-    unavailable: options.unavailable === 'auto' ? (coarse ? 'hide' : 'show') : options.unavailable,
+    layout: traditional ? 'grid' : options.layout,
+    commands: traditional ? 'full' : options.commands === 'auto' ? (coarse ? 'contextual' : 'full') : options.commands,
+    buildings: traditional ? 'split' : options.buildings === 'auto' ? (coarse ? 'strip' : 'split') : options.buildings,
+    unavailable: options.unavailable === 'auto' ? (coarse && !classicTouch ? 'hide' : 'show') : options.unavailable,
     pause: options.pause === 'auto' ? 'pinned' : options.pause,
   };
 }
@@ -309,18 +316,29 @@ export function createInterfaceOptions() {
     $('resolved-input').textContent = current.input === 'auto'
       ? `Automatic follows your input. Primary device: ${media.matches ? 'touch' : 'mouse and keyboard'}.`
       : `Using ${current.input === 'touch' ? 'touch' : 'mouse and keyboard'} controls.`;
-    $('resolved-actions').textContent = options.classic
+    $('resolved-actions').textContent = options.classicTouch
+      ? 'Classic Touch shows the full command card. Your custom layouts and building strip apply to Compact.'
+      : options.classic
       ? 'Classic controls the layout below. Switch to Compact on the HUD tab to edit it.'
       : `${options.commands === 'full' ? 'Full actions' : 'Contextual essentials'} · ${options.buildings === 'strip' ? 'Building strip' : 'Separate building grids'}`;
     body.classList.toggle('classic-hud', options.classic);
+    body.classList.toggle('classic-touch', options.classicTouch);
+    $('classic-console').classList.toggle('classic-icons', options.classicTouch &&
+      options.consoleButtons === 'icons' && options.labels !== 'text');
     const classic = classicHudMetrics(current, innerHeight);
     body.style.setProperty('--classic-height', `${classic.height}px`);
     body.style.setProperty('--classic-scale', classic.scale);
-    $('classic-console').hidden = !options.classic;
+    $('classic-console').hidden = !options.classic && !options.classicTouch;
     for (const key of ['commands', 'layout', 'buildings'])
-      form.querySelector(`[data-preference="${key}"]`).disabled = options.classic;
+      form.querySelector(`[data-preference="${key}"]`).disabled = options.classic || options.classicTouch;
+    $('deck-editor').hidden = options.classicTouch;
+    $('touch-console-options').hidden = current.touchHud !== 'classic';
+    $('touch-console-hint').textContent = options.classicTouch
+      ? 'Tap or drag the minimap to pan. Tap it with an order active to target. Hold a command for details.'
+      : 'Classic Touch is optional and landscape only. Portrait always uses Compact.';
     $('portrait-option').hidden = !options.classic;
-    $('portrait-status').hidden = options.briefingPortraits === 'static' && (!options.classic || options.portraits !== 'archive');
+    $('portrait-status').hidden = options.briefingPortraits === 'static' && (!options.classic || options.portraits !== 'archive') &&
+      (!options.classicTouch || options.touchPortrait !== 'archive');
     $('classic-hud-hint').textContent = current.hud !== 'classic' ? ''
       : options.classic ? 'Classic uses a 3x3 command card and separate Basic/Advanced build menus. Animated portraits respond to selections and orders.'
         : 'Classic is saved for desktop viewports of at least 960 x 640. The compact HUD remains active on smaller or touch screens.';
