@@ -168,7 +168,8 @@ On a touchscreen, choose **Options > HUD > Landscape HUD > Classic Touch** and s
 
 - Classic Touch uses the full 3×3 command card and separate Basic and Advanced building grids. All available commands fit on one page for up to nine actions. Very short screens use two rows when three 44-pixel rows cannot fit. Overflow pages keep Cancel accessible. Compact retains your custom layouts and More menu.
 - **Classic icons** places the command icons directly in the console frame. The current order uses a bright, pale icon instead of a permanent outline. High contrast and accessible colors retain stronger cues. Hold an icon for its name, requirements and cost. Choose **Actions labels** to use your usual label settings.
-- The console reaches the bottom of the landscape viewport. Unit tiles and production controls stay above the home indicator on devices that report a bottom inset.
+- The battlefield and frame fill the landscape width. Decorative trim extends under side cutouts, while the minimap and commands stay inside the safe area. Opening the game menu extends the battlefield to the bottom edge.
+- Single units show their wireframe beside their stats. Groups use up to two rows of six. The portrait yields space when necessary. Swipe across the group on especially narrow screens to reach remaining tiles. Selection and production controls stay above the home indicator.
 - Choose the console height, show the frame always or only with a selection, and choose hidden, static or animated portraits. The portrait window yields space to controls on very narrow screens. The race frame and optional animations use the same game files as the desktop console.
 - Tap or drag the minimap to pan. With an order active, tap the minimap to target it. Use **Options > Actions** for button size, command hand and labels. Hold a command for details. **Hide HUD** temporarily restores the full battlefield.
 

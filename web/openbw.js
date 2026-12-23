@@ -1440,7 +1440,7 @@ async function boot(session) {
     wireInput.capture.release();
     wireInput.releaseKeys();
     x.openbw_mouse_move(-1, -1);
-  });
+  }, open => classicHud.menuChanged(open));
   wireInput.menu = gameMenu;
   let showLines = false;
   try { showLines = localStorage.getItem('openbw-order-lines') === '1'; } catch {}
@@ -2464,12 +2464,13 @@ async function boot(session) {
     // only touch the button DOM when the button set itself changes.
     const t0 = lines[0].split('\t');
     cardEl.classList.toggle('building-menu', t0[0] === 'Build' || t0[0] === 'Advanced Build');
-    let titleHtml = `<span class="title">${t0[0]}</span>`;
     const group = mobile && selection.includes(',');
+    const classicGroup = options.classicTouch && group;
+    let titleHtml = classicGroup ? '' : `<span class="title">${t0[0]}</span>`;
     if (group) titleHtml += `<span class="stat">×${selection.split(',').length}</span>`;
-    if (t0[1] && !(options.classicTouch && group)) titleHtml += `<span class="stat">${t0[1]}</span>`;
-    if (t0[2] && !(options.classicTouch && group)) titleHtml += `<span class="stat">${t0[2]}</span>`;
-    if (t0[3]) titleHtml += `<span class="fx">${t0[3]}</span>`;   // status effects (blind, parasite, …)
+    if (t0[1] && !classicGroup) titleHtml += `<span class="stat">${t0[1]}</span>`;
+    if (t0[2] && !classicGroup) titleHtml += `<span class="stat">${t0[2]}</span>`;
+    if (t0[3] && !classicGroup) titleHtml += `<span class="fx">${t0[3]}</span>`;   // status effects (blind, parasite, …)
     const shortcutSettings = interfaceOptions.preferences.hotkeys;
     const keyHints = new Map(shortcuts.activeShortcuts(live.rows, shortcutSettings, live.visible).map(row => [row.id, row.chord]));
     const shortcutRows = shortcuts.commandShortcuts(text);
@@ -2687,9 +2688,10 @@ async function boot(session) {
     const max = rows.reduce((sum,r) => sum + Number(r[3]), 0);
     wiresEl.ariaLabel = `${rows.length} selected · ${hp}/${max} HP`;
     wiresEl.dataset.health = max ? `${Math.round(100 * hp / max)}%` : '';
-    cardEl.style.setProperty('--group-health', `" · ${wiresEl.dataset.health}"`);
+    cardEl.style.setProperty('--group-health', `"${wiresEl.dataset.health}"`);
     if (sig !== lastWireSig) {
       lastWireSig = sig;
+      const previousCount = wiresEl.childElementCount;
       wiresEl.innerHTML = '';
       rows.forEach((r, i) => {
         const ptr = x.openbw_wire_rgba(i);
@@ -2738,6 +2740,8 @@ async function boot(session) {
         };
         wiresEl.appendChild(c);
       });
+      if (interfaceOptions.resolved.classicTouch && previousCount !== wiresEl.childElementCount)
+        wireInput.updateTouchConsole();
     }
     // tooltips track HP without touching the canvas nodes
     const kids = wiresEl.children;

@@ -257,6 +257,21 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
     x.openbw_pan(Math.round((width - x.openbw_framebuffer_width()) / 2),
       Math.round((height - x.openbw_framebuffer_height()) / 2));
   }
+  let menuView = null;
+  function menuChanged(open) {
+    if (!touch || options.resolved.consoleVisibility === 'selected') return;
+    // Expand downwards behind the menu. Only undo map-edge clamping, never
+    // an intentional camera move made from the Controls page.
+    const y = x.openbw_camera(1);
+    wireInput.resize();
+    if (open) {
+      const edge = Math.max(0, x.openbw_map_h() * 32 - x.openbw_framebuffer_height());
+      menuView = y > edge ? { y, edge } : null;
+    } else {
+      if (menuView && y === menuView.edge) x.openbw_pan(0, menuView.y - y);
+      menuView = null;
+    }
+  }
   const apply = () => {
     const next = options.resolved.classic;
     const changed = next !== active || options.resolved.classicTouch !== touch;
@@ -264,6 +279,7 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
     touch = options.resolved.classicTouch;
     const enabled = active || touch;
     if (changed) {
+      menuView = null;
       if (pointer !== null && map.hasPointerCapture(pointer)) map.releasePointerCapture(pointer);
       pan = false; pointer = null;
       lastArt = lastTitle = '';
@@ -335,13 +351,14 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
   $('classic-menu').onclick = event => { event.stopPropagation(); $('settingsbtn').click(); };
   return {
     apply,
+    menuChanged,
     visibilityChanged() { if (touch) resizeKeepingCenter(); },
     get active() { return active; },
     get commandSlots() { return touch ? mobile.commandSlots : 9; },
     get minimapPanning() { return pan; },
     render(localOrder) {
       if (!active && !touch) return;
-      if (touch && document.body.classList.contains('hud-hidden')) return;
+      if (touch && (wireInput.menu?.isOpen || document.body.classList.contains('hud-hidden'))) return;
       const pointer = x.openbw_external_minimap();
       const width = x.openbw_external_minimap_width(), height = x.openbw_external_minimap_height();
       if (pointer && width && height) {

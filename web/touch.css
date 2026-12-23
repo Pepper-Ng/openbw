@@ -112,7 +112,9 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
   --icon: clamp(16px, calc(17px * var(--ui-scale, 1)), 22px);
   top: max(env(safe-area-inset-top), calc(var(--touch-top) - var(--tool-inset)));
   left: max(env(safe-area-inset-left), calc(var(--touch-left) - var(--tool-inset)));
-  gap: 4px; flex-wrap: wrap; max-width: calc(var(--usable-width) - 110px);
+  /* Tighten the visible gap without overlapping the 44px hit boxes. */
+  gap: max(0px, calc((var(--tool-face) - 36px) / 3));
+  flex-wrap: wrap; max-width: calc(var(--usable-width) - 110px);
 }
 #resources { right: var(--touch-right); top: var(--touch-top); }
 body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width,136px) / 2 - var(--touch-left) - 4px); }
@@ -223,7 +225,7 @@ body:has(#mission-leaderboard:not([hidden])) #mission-caption { max-width: 48vw;
 #play-shortcuts { flex-wrap: nowrap; overflow-x: auto; }
 #play-shortcuts button { flex: none; }
 #play-shortcuts { z-index: 4; }
-body:has(#wires canvas:nth-child(2)) #card .card-heading .title::after { content: var(--group-health, ''); color: var(--beam); }
+body:has(#wires canvas:nth-child(2)) #hud #card .card-heading .title::after { content: ' · ' var(--group-health, ''); color: var(--beam); }
 body:has(#settingsbtn[aria-expanded="true"]) :is(#hud-objectives-dock,#mission-caption,#hud,#play-shortcuts,#command-detail) {
   visibility: hidden;
 }
@@ -583,12 +585,13 @@ body .desktop-brand, #campaign-edition, #interface-options .touch-replaced { dis
 
 /* The desktop console and Compact HUD retain their own layouts. */
 body.classic-touch #wrap {
+  left: 0; right: 0; width: auto;
   height: max(240px,calc(100dvh - env(safe-area-inset-top) - var(--ct-reserve,0px)));
 }
-body.classic-touch.hud-hidden #wrap { --ct-reserve: 0px; }
+body.classic-touch.hud-hidden #wrap,
+body.classic-touch:has(#settingsbtn[aria-expanded="true"]) #wrap { --ct-reserve: 0px; }
 body.classic-touch #classic-console {
-  left: env(safe-area-inset-left); right: env(safe-area-inset-right); bottom: 0;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   height: var(--ct-height,0px); z-index: 3;
 }
 body.classic-touch #classic-console :is(#classic-info,#classic-menu,#classic-commands),
@@ -604,9 +607,9 @@ body.classic-touch #classic-portrait {
   left: var(--ct-portrait-left); bottom: 8px; width: var(--ct-portrait-width); height: var(--ct-portrait-height);
   background: #030708; box-shadow: 0 0 0 2px #030708; pointer-events: auto;
 }
-body.classic-touch #classic-page { top: 2px; right: 8px; font-size: 11px; background: #10191f; }
+body.classic-touch #classic-page { top: 2px; right: var(--touch-right); font-size: 11px; background: #10191f; }
 body.classic-touch #classic-page:empty { display: none; }
-body.classic-touch[data-hand="left"] #classic-page { left: 8px; right: auto; }
+body.classic-touch[data-hand="left"] #classic-page { left: var(--touch-left); right: auto; }
 #touch-console-controls #card { display: contents; }
 #touch-console-controls #card:empty { display: none; }
 #touch-console-controls #card .command-grid {
@@ -659,29 +662,58 @@ body[data-labels="text"] #touch-console-controls #card .cmd .lbl { display: bloc
 #classic-console.classic-icons #touch-console-controls #card .cmd .ico {
   width: 84%; height: 90%; margin: 0; image-rendering: pixelated;
 }
+#touch-console-controls {
+  --ct-unit: clamp(44px, calc(var(--ct-info-width) - 98px), min(64px, var(--ct-info-height)));
+}
 #touch-console-controls :is(#wires,#status,.card-heading) {
   position: absolute; left: var(--ct-info-left); width: var(--ct-info-width); box-sizing: border-box;
+  bottom: var(--ct-info-bottom); height: var(--ct-info-height);
   margin: 0; padding: 0; pointer-events: auto; text-align: center;
 }
 #touch-console-controls #card .card-heading {
-  bottom: calc(var(--ct-info-bottom) + var(--ct-info-height) - 19px); height: 18px; overflow: hidden;
-  align-items: center; justify-content: center; flex-wrap: nowrap;
-  font-size: clamp(11px,calc(12px * var(--text-scale)),15px); line-height: 18px; }
-#touch-console-controls .card-heading .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#touch-console-controls .card-heading .stat { white-space: nowrap; }
+  left: calc(var(--ct-info-left) + var(--ct-unit) + 6px);
+  width: calc(var(--ct-info-width) - var(--ct-unit) - 6px);
+  align-content: safe center; justify-content: center; gap: 2px 8px;
+  overflow: hidden auto; overflow-wrap: anywhere; touch-action: pan-y;
+  font-size: clamp(11px,calc(12px * var(--text-scale)),15px); line-height: 1.25;
+}
+#touch-console-controls .card-heading .title { flex-basis: 100%; margin: 0; }
+#touch-console-controls .card-heading .stat { color: #b6d8c8; font-size: max(11px, .9em); }
 #touch-console-controls #wires, #touch-console-controls #status {
-  bottom: var(--ct-info-bottom); height: calc(var(--ct-info-height) - 20px); max-height: none; min-height: 44px;
+  max-height: none; min-height: 44px;
   align-items: center; justify-content: safe center; flex-wrap: nowrap; overflow: auto hidden;
   touch-action: pan-x; scrollbar-width: none; background: transparent; }
 #touch-console-controls #wires canvas {
-  --tile-size: min(var(--wire-size),max(44px,calc(var(--ct-info-height) - 20px)));
+  --tile-size: var(--ct-tile);
   width: var(--tile-size) !important; height: var(--tile-size) !important;
   min-width: var(--tile-size); max-width: var(--tile-size); min-height: var(--tile-size); max-height: var(--tile-size);
-  flex: 0 0 var(--tile-size); }
-#touch-console-controls #wires canvas.big { padding: 0; box-sizing: border-box; }
+  flex: 0 0 var(--tile-size); padding: 4px; box-sizing: border-box; background-color: transparent; border-radius: 0;
+  scroll-snap-align: start; }
+#touch-console-controls #wires:has(.big) { width: var(--ct-unit); }
+#touch-console-controls #wires canvas.big { --tile-size: var(--ct-unit); padding: 0; }
+#classic-console[data-selection="group"] #touch-console-controls #wires {
+  display: grid; grid-template-columns: repeat(var(--ct-columns),var(--ct-tile));
+  grid-auto-rows: var(--ct-tile); gap: 0; align-content: center; scroll-snap-type: x mandatory;
+  left: calc(var(--ct-info-left) + (var(--ct-info-width) - var(--ct-grid-width)) / 2);
+  width: calc(var(--ct-grid-width) - var(--ct-summary));
+}
+#classic-console[data-selection="group"] #touch-console-controls #card .card-heading {
+  left: calc(var(--ct-info-left) + var(--ct-info-width) - var(--ct-summary));
+  width: var(--ct-summary); flex-direction: column; align-items: center; flex-wrap: nowrap;
+}
+#classic-console[data-selection="group"] #touch-console-controls #card .card-heading::after {
+  content: var(--group-health); color: var(--beam); }
+#classic-console[data-selection="group"]:not(.has-group-summary) #touch-console-controls .card-heading,
+#classic-console:not(.has-queue-title) #touch-console-controls:has(#status:not(:empty)) .card-heading,
+#classic-console #touch-console-controls #status:empty,
+body.touch-targeting #classic-console #touch-console-controls #wires { display: none; }
+#classic-console.has-queue-title #touch-console-controls:has(#status:not(:empty)) #card .card-heading {
+  left: var(--ct-info-left); width: 104px; }
+#classic-console.has-queue-title #touch-console-controls #status {
+  left: calc(var(--ct-info-left) + 110px); width: calc(var(--ct-info-width) - 110px); }
 #touch-console-controls #status button { min-height: 44px; min-width: 44px; flex: none; padding: 3px 6px; }
 #touch-console-controls:has(#status:not(:empty)) #wires,
-#touch-console-controls:has(.building-menu) :is(#wires,#status,.card-heading),
+#classic-console #touch-console-controls:has(.building-menu) :is(#wires,#status,.card-heading),
 body.touch-targeting #touch-console-controls .card-heading { display: none; }
 #interface-options .options-panels .options-presets { margin-block: 6px; }
 #interface-options .options-panels input[type="range"] { min-height: 44px; }

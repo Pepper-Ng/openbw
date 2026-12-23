@@ -237,6 +237,26 @@ if (process.argv[2] === '--test-interface') {
   }
   const upright = resolveUIOptions(touchPrefs, true, 320, 568);
   assert.deepEqual([upright.layout, upright.commands, upright.buildings], ['adaptive', 'contextual', 'strip']);
+  for (const mirrored of [false, true]) {
+    const prefs = {...resolveUIOptions(touchPrefs, true, 844, 390), mirrored};
+    const normal = touchConsoleLayout(750, 390, prefs, 55, 109, 120, {bottom: 21, count: 1});
+    for (const [left, right] of [[47, 47], [47, 0], [0, 47]]) {
+      const width = 750 + left + right;
+      for (let count = 1; count <= 12; ++count) {
+        const layout = touchConsoleLayout(width, 390, prefs, 55, 109, 120, {left, right, bottom: 21, count});
+        for (const slot of ['minimap', 'commands', 'portrait']) {
+          assert.equal(layout[slot].x, normal[slot].x + left, `${slot} stays clear of the notch`);
+          assert.equal(layout[slot].width, normal[slot].width);
+          assert.equal(layout[slot].height, normal[slot].height);
+        }
+        assert.equal(layout.baseBridge, normal.baseBridge, 'Selection size does not resize the battlefield');
+        assert.equal(layout.columns, Math.min(count, 6));
+        assert.ok(layout.tile >= 44 && layout.info.bottom >= 21);
+        assert.ok(layout.columns * layout.tile + layout.summary <= layout.info.width);
+        assert.ok(Math.ceil(count / layout.columns) * layout.tile <= layout.info.height);
+      }
+    }
+  }
   const edgeCases = [[720, 0, 1], [1439, 0, 2], [1439, 450, 3], [1439, 899, 4],
     [720, 899, 5], [0, 899, 6], [0, 450, 7], [0, 0, 8], [720, 450, 0],
     [720, 798, 0], [720, 893, 0], [720, 894, 5], [720, 5, 1], [720, 6, 0],

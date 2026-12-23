@@ -288,6 +288,11 @@ class BrowserUI(unittest.TestCase):
                 })""")
                 for width in sizes:
                     self.assertAlmostEqual(width, face, delta=0.5)
+                if scale == 100:
+                    centers = page.locator("#pausebtn,#settingsbtn,#touch-tools").evaluate_all(
+                        "buttons => buttons.map(b => b.getBoundingClientRect().left + b.offsetWidth / 2)")
+                    for first, second in zip(centers, centers[1:]):
+                        self.assertAlmostEqual(second - first - face, 11, delta=0.5)
                 page.tap("#pausebtn", position={"x": 2, "y": 22})
                 expect(page.locator("#pausebtn")).to_have_attribute("aria-label", "Resume")
                 page.tap("#pausebtn")
@@ -309,7 +314,11 @@ class BrowserUI(unittest.TestCase):
         page.wait_for_function("window.__bw?.x.openbw_frame()>5")
         frame = page.locator("#classic-frame")
         self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().bottom"), 390)
-        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().width"), 750)
+        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().width"), 844)
+        expect(frame).to_have_attribute("width", "844")
+        expect(page.locator("#screen")).to_have_attribute("width", "844")
+        self.assertEqual(page.locator("#screen").evaluate("el => el.getBoundingClientRect().left"), 0)
+        self.assertGreaterEqual(page.locator("#classic-minimap").evaluate("el => el.getBoundingClientRect().left"), 47)
         self.assertGreater(page.locator("#screen").evaluate("el => el.clientHeight"), 289)
         page.touchscreen.tap(422, 152)
         page.wait_for_selector('#card [aria-label="SCV"]')
@@ -326,6 +335,69 @@ class BrowserUI(unittest.TestCase):
         page.tap("#restore-hud")
         expect(frame).to_be_visible()
         self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().bottom"), 390)
+        self.assertLessEqual(page.locator("#card .command-grid").evaluate("e => e.getBoundingClientRect().right"), 797)
+        page.tap("#classic-minimap", position={"x": 55, "y": 106})
+        page.wait_for_function("() => __bw.x.openbw_camera(1) + __bw.x.openbw_framebuffer_height() === __bw.x.openbw_map_h()*32")
+        self.assert_full_menu_backdrop(page)
+
+    def assert_full_menu_backdrop(self, page):
+        screen = page.locator("#screen")
+        view = "()=>[__bw.x.openbw_camera(0),__bw.x.openbw_camera(1),__bw.x.openbw_framebuffer_height()]"
+        before = page.evaluate(view)
+        page.tap("#settingsbtn")
+        expect(page.locator("#settings")).to_be_visible()
+        expect(screen).to_have_attribute("height", str(page.viewport_size["height"]))
+        for section in ("root", "more"):
+            if section == "more":
+                page.tap('[data-menu-open="more"]')
+            expect(page.locator("#settings")).to_have_attribute("data-page", section)
+            self.assertTrue(screen.evaluate("""el => {
+              const r = el.getBoundingClientRect();
+              return r.left === 0 && r.width === innerWidth && r.bottom === innerHeight &&
+                el.width === innerWidth && el.height === innerHeight &&
+                document.elementFromPoint(2,innerHeight-2) === el &&
+                document.elementFromPoint(innerWidth-2,innerHeight-2) === el;
+            }"""))
+        page.tap("#settings-close")
+        expect(screen).to_have_attribute("height", str(before[2]))
+        self.assertEqual(page.evaluate(view), before)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_classic_touch_selection_panel(self):
+        page = self.open_page(844, 390, True, touchHud="classic", hand="left")
+        if os.getenv("OPENBW_ENGINE", "chromium") == "chromium":
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 47, "right": 47, "bottom": 21}})
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.evaluate(r"""() => {
+          const {x,memory}=__bw;
+          const bytes=new Uint8Array(memory.buffer,x.openbw_debug_units());
+          const units=new TextDecoder().decode(bytes.subarray(0,bytes.indexOf(0))).trim().split('\n');
+          units.map(row=>row.split('\t')).filter(r=>r[2]==='1' && ['Marine','SCV'].includes(r[1]))
+            .forEach(([id],i)=>x.openbw_debug_select(+id, i ? 1 : 0));
+        }""")
+        tiles = page.locator("#wires canvas")
+        expect(tiles).to_have_count(10)
+        self.assert_touch_targets(page, "#card button,#classic-minimap,#wires canvas")
+        self.assertTrue(tiles.evaluate_all("""tiles => {
+          const r = tiles.map(el => el.getBoundingClientRect());
+          const wires = document.querySelector('#wires');
+          return wires.scrollWidth === wires.clientWidth && r[6].top >= r[0].bottom &&
+            r.every((box,i) => box.left === r[i%6].left && box.top === r[i<6?0:6].top &&
+              box.bottom <= innerHeight - parseFloat(getComputedStyle(document.querySelector('#classic-console')).paddingBottom));
+        }"""))
+        self.assert_full_menu_backdrop(page)
+        target = tiles.last.get_attribute("data-id")
+        tiles.last.tap()
+        expect(tiles).to_have_count(1)
+        expect(tiles.first).to_have_attribute("data-id", target)
+        self.assertTrue(page.evaluate("""() => {
+          const tile = document.querySelector('#wires canvas').getBoundingClientRect();
+          const title = document.querySelector('#card .card-heading').getBoundingClientRect();
+          return tile.right <= title.left && title.top <= tile.top && title.bottom >= tile.bottom;
+        }"""))
 
     def test_classic_touch_opt_in(self):
         page = self.open_page(640, 360, True)

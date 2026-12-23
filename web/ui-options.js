@@ -157,14 +157,19 @@ export function minimapSize(options, coarse, width, height) {
   return Math.round(Math.max(48, Math.min(edge * .45, baseline * options.minimap / 100)));
 }
 
-export function createGameMenu(onShow = () => {}) {
+export function createGameMenu(onShow = () => {}, onVisibilityChange = () => {}) {
   const $ = id => document.getElementById(id);
   const panel = $('settings'), opener = $('settingsbtn'), content = $('settings-content');
   const titles = { root: 'Game menu', objectives: 'Objectives', save: 'Save game', controls: 'Controls', gestures: 'Touch controls', more: 'Game settings', log: 'Messages' };
   let page = 'root';
+  const setOpen = open => {
+    if (open === (panel.style.display === 'flex')) return;
+    panel.style.display = open ? 'flex' : 'none';
+    opener.setAttribute('aria-expanded', String(open));
+    onVisibilityChange(open);
+  };
   const close = (restoreFocus = false) => {
-    panel.style.display = 'none';
-    opener.setAttribute('aria-expanded', 'false');
+    setOpen(false);
     if (restoreFocus) opener.focus();
   };
   const show = (next = 'root') => {
@@ -174,9 +179,8 @@ export function createGameMenu(onShow = () => {}) {
     for (const section of panel.querySelectorAll('[data-menu-page]')) section.hidden = section.dataset.menuPage !== page;
     $('settings-title').textContent = titles[page];
     $('settings-back').hidden = page === 'root';
-    panel.style.display = 'flex';
     panel.dataset.page = page;
-    opener.setAttribute('aria-expanded', 'true');
+    setOpen(true);
     content.scrollTop = 0;
     onShow();
     if (page === 'objectives') $('mission-objectives').open = true;
