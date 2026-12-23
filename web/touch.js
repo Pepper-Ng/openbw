@@ -238,7 +238,7 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session, mo
       clearTimeout(detailTimer);
       detailTimer = setTimeout(() => { detail.hidden = true; }, 4000);
       haptic();
-    }, 450);
+    }, options.resolved.holdMs);
   });
   card.addEventListener('pointermove', event => {
     if (Math.hypot(event.clientX - pressX, event.clientY - pressY) > 8) clearTimeout(holdTimer);
@@ -249,10 +249,31 @@ export function setupTouch({ options, engine, menu, enabled, inGame, session, mo
   card.addEventListener('click', event => {
     if (!enabled()) return;
     if (held && event.detail) { held = false; event.stopImmediatePropagation(); return; }
-    if (event.target.closest('.card-heading')) {
+    const heading = event.target.closest('.card-heading');
+    if (heading) {
       const now = performance.now();
-      if (lastTitleTap && now - lastTitleTap < 400) { engine.openbw_center_selection?.(); lastTitleTap = 0; }
-      else lastTitleTap = now;
+      if (lastTitleTap && now - lastTitleTap < 400) {
+        engine.openbw_center_selection?.();
+        detail.hidden = true;
+        lastTitleTap = 0;
+      } else {
+        lastTitleTap = now;
+        const stats = heading.querySelector('.unit-stats');
+        if (stats) {
+          clearTimeout(detailTimer);
+          const title = document.createElement('div');
+          title.className = 'd';
+          title.textContent = heading.querySelector('.title').textContent;
+          detail.replaceChildren(title);
+          for (const field of heading.querySelectorAll('.stat,.fx,.unit-stat')) {
+            const row = document.createElement('div');
+            row.textContent = field.title || field.textContent;
+            detail.append(row);
+          }
+          detail.hidden = false;
+          detailTimer = setTimeout(() => { detail.hidden = true; }, 5000);
+        }
+      }
     }
     if (event.target.closest('.cmd[aria-label="Confirm"][aria-disabled="false"]')) haptic();
   }, true);

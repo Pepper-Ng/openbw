@@ -18,15 +18,14 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
   const room = Math.max(0, height - headroom);
   const rows = room >= gridSize(3, minCell) + minTrim ? 3 : 2;
   const mapBottom = Math.max(5, Math.ceil(mapSide * .23));
-  // Keep the default map in the lower corner when browser chrome reduces
-  // the viewport. An explicitly enlarged map can extend alongside the notch.
+  // Map scale changes the center bar width, never the outer anchor.
+  const mapInset = options.minimapInset === 'on' ? mapGuard : 0;
+  const mapEdge = mapInset ? mapInset + 6 : Math.max(6, Math.ceil(mapSide * .4));
   const cornerRoom = Math.max(48, Math.floor(height * .31) - mapBottom);
   const mapLimit = mapGuard && options.minimap <= 100 ? cornerRoom : requestedMap;
   const map = Math.max(48, Math.min(requestedMap, mapLimit, Math.floor((width - mapGuard - commandGuard) * .25),
     room - mapBottom - 13));
-  const mapInset = map > cornerRoom ? mapGuard : 0;
-  const mapEdge = mapInset ? 6 : Math.max(6, Math.ceil(mapSide * .4));
-  const left = mapInset + mapEdge + map + 10;
+  const left = mapEdge + map + 10;
   const minInfo = low ? 150 : 78;
   const commandRoom = width - left - commandGuard - 16 - 24 - minInfo;
   const cell = Math.max(minCell, Math.min(size + extra, Math.floor((room - minTrim - gap * (rows - 1)) / rows),
@@ -69,7 +68,7 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
     mapInset, commandGuard, infoTrim, tile, tileHeight, columns,
     summary: summary >= 48 ? Math.min(summary, 96) : 0,
     visibleGrid: columns > capacity ? capacity * tile : infoWidth,
-    minimap: {x: place(mapInset + mapEdge, map), bottom: mapBottom, width: map, height: map},
+    minimap: {x: place(mapEdge, map), bottom: mapBottom, width: map, height: map},
     commands: {...commands, x: place(width - commandGuard - 7 - commands.width, commands.width)},
     info: {x: place(left + 12, infoWidth), width: infoWidth,
       bottom: infoBottom, height: bridge - infoTrim - infoBottom},
@@ -105,8 +104,6 @@ export function drawTouchConsole(ctx, source, layout) {
       [148, 172, left, start - left],
       [320, 1, start, stop - start],
       [321, 83, stop, centerEnd - stop],
-      [320, 1, 0, mapInset],
-      [320, 1, end, commandGuard],
     ]) {
       if (!dw) continue;
       ctx.drawImage(source, x, 366, w, 26, dx, height - bridge, dw, infoTrim);
@@ -114,8 +111,6 @@ export function drawTouchConsole(ctx, source, layout) {
     }
   } else {
     slice(148, 366, 256, left, centerEnd, bridge);
-    if (mapInset) slice(320, 366, 1, 0, mapInset, bridge);
-    if (commandGuard) slice(320, 366, 1, end, width, bridge);
   }
   if (portraitWidth) slice(404, 369, 88, centerEnd, width - right, baseBridge);
   if (source.width) {
@@ -170,7 +165,9 @@ export function createTouchConsole(root, art, source, clip, options) {
     body.style.setProperty('--objective-top', `${panelTop}px`);
     body.style.setProperty('--objective-space', `${Math.max(0, space - panelTop - summary - boardHeight - 4)}px`);
     body.style.setProperty('--caption-space', `${Math.max(0, space - top - 4)}px`);
-    body.style.setProperty('--ct-reserve', `${prefs.consoleVisibility === 'selected' ? 0 : layout.baseBridge - 10}px`);
+    const reserve = prefs.consoleVisibility === 'selected' ? 0 : layout.baseBridge - 10;
+    body.style.setProperty('--ct-reserve', `${reserve}px`);
+    body.classList.toggle('console-overdraw', !!(layout.mapInset || layout.commandGuard));
     const key = JSON.stringify(layout);
     if (key === lastKey) return;
     lastKey = key;
@@ -204,7 +201,7 @@ export function createTouchConsole(root, art, source, clip, options) {
   }
   return {
     update,
-    reset() { lastKey = ''; layout = null; },
+    reset() { lastKey = ''; layout = null; body.classList.remove('console-overdraw'); },
     get portrait() { return !!layout?.portraitWidth; },
     get commandSlots() { return (layout?.rows ?? 3) * 3; },
     get mapSize() { return layout?.map || 48; },

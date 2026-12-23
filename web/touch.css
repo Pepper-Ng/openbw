@@ -595,9 +595,9 @@ body.classic-touch #topbar {
   top: max(env(safe-area-inset-top), calc(max(8px, var(--corner) * .23) - var(--tool-inset)));
 }
 body.classic-touch #wrap {
-  left: 0; right: 0; width: auto;
-  height: max(240px,calc(100dvh - env(safe-area-inset-top) - var(--ct-reserve,0px)));
+  height: max(240px,calc(100dvh - var(--ct-reserve,0px)));
 }
+body.classic-touch.console-overdraw #wrap { height: 100dvh; }
 body.classic-touch.hud-hidden #wrap,
 body.classic-touch:has(#settingsbtn[aria-expanded="true"]) #wrap { --ct-reserve: 0px; }
 body.classic-touch #classic-console {
@@ -685,7 +685,8 @@ body[data-labels="text"] #touch-console-controls #card .cmd .lbl { display: bloc
   width: calc(var(--ct-info-width) - var(--ct-unit) - 6px);
   align-content: safe center; justify-content: center; gap: 2px 8px;
   overflow: hidden auto; overflow-wrap: anywhere; touch-action: pan-y;
-  font-size: clamp(11px,calc(12px * var(--text-scale)),15px); line-height: 1.25;
+  font-size: clamp(11px,calc(12px * var(--text-scale)),15px); line-height: 1.2;
+  container: unit-info / inline-size;
 }
 #touch-console-controls .card-heading .title { flex-basis: 100%; margin: 0; }
 #touch-console-controls .card-heading .stat { color: #b6d8c8; font-size: max(11px, .9em); }
@@ -703,6 +704,48 @@ body[data-labels="text"] #touch-console-controls #card .cmd .lbl { display: bloc
   scroll-snap-align: start; }
 #touch-console-controls #wires:has(.big) { width: var(--ct-unit); }
 #touch-console-controls #wires canvas.big { --tile-size: var(--ct-unit); --tile-height: var(--ct-unit); padding: 0; image-rendering: auto; }
+#touch-console-controls #wires canvas:not(.big) {
+  --pad: clamp(0px,calc((var(--tile-height) - 32px) / 2),4px);
+  padding-top: calc(var(--pad) + 2px); padding-bottom: max(0px,calc(var(--pad) - 2px));
+}
+#touch-console-controls #wires:has(.big) { align-items: center; padding-top: min(6px,calc(var(--ct-info-height) - var(--ct-unit))); }
+#touch-console-controls .unit-stats { gap: 8px; }
+#touch-console-controls .unit-symbol img { width: 22px; height: 20px; }
+#touch-console-controls .unit-stat { gap: 4px; }
+#touch-console-controls #card .card-heading:has(.unit-stats) { row-gap: 1px; }
+#classic-console #touch-console-controls:has(#status:not(:empty)) .unit-stats { display: none; }
+@container unit-info (max-width: 360px) {
+  .unit-stat:has(img) .unit-label { display: none; }
+}
+@container unit-info (max-width: 220px) {
+  .unit-stat[data-kind="kills"], .unit-stat[data-kind="interceptors"], .unit-stat[data-kind="scarabs"] { display: none; }
+  #touch-console-controls .unit-stats { gap: 5px; }
+  #touch-console-controls .unit-symbol img { width: 19px; height: 17px; }
+}
+@container unit-info (max-width: 155px) {
+  .unit-stat strong { display: none; }
+}
+@container unit-info (max-width: 180px) {
+  #touch-console-controls .card-heading .stat { font-size: 11px; line-height: 1.1; }
+  #touch-console-controls .card-heading .title { font-size: 12px; line-height: 1.1; }
+}
+/* Small information strips retain vitals; tapping the heading shows the full list. */
+#hud #card:not(.building-menu) .card-heading:has(.unit-stats) {
+  width: var(--selection-width); max-height: 60px; flex-wrap: wrap; align-content: safe center; overflow-y: auto;
+}
+body.single-selection #hud #card:not(.building-menu) .card-heading:has(.unit-stats) {
+  width: min(290px, calc(var(--selection-width) - 50px)); height: auto; min-height: 44px; max-height: 60px;
+}
+body.single-selection #hud:has(.unit-stats) #wires { margin-left: max(-146px,calc((50px - var(--selection-width)) / 2)); }
+#hud .unit-stats { gap: 6px; }
+#hud .unit-stat:has(img) .unit-label { display: none; }
+#hud .unit-symbol img { width: 18px; height: 17px; }
+@container compact-info (max-width: 210px) {
+  #hud .unit-stat[data-kind="kills"] { display: none; }
+}
+@container compact-info (max-width: 155px) {
+  #hud .unit-stat strong { display: none; }
+}
 #classic-console[data-selection="group"] #touch-console-controls #wires {
   display: grid; grid-template-columns: repeat(var(--ct-columns),var(--ct-tile));
   grid-auto-rows: var(--ct-tile-height); gap: 0; align-content: center; scroll-snap-type: x mandatory;

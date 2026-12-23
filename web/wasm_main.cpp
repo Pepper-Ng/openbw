@@ -640,6 +640,19 @@ OPENBW_EXPORT(openbw_set_minimap_size) void openbw_set_minimap_size(int pixels) 
 	if (pixels < 0 || pixels > 1024) error("invalid minimap size");
 	if (g_ui) g_ui->minimap_target_size = pixels;
 }
+// Render through gaps beside the console but keep the visible battlefield
+// as the camera's center and bottom scrolling limit.
+OPENBW_EXPORT(openbw_set_hud_insets) void openbw_set_hud_insets(int side, int bottom, int overdraw) {
+	if (!g_ui) return;
+	if (side < 0 || bottom < 0 || overdraw < 0 || overdraw >= (int)g_ui->screen_height ||
+	    side >= (int)g_ui->screen_width || bottom >= (int)g_ui->screen_height) error("invalid HUD insets");
+	g_ui->minimap_inset = {side, bottom};
+	g_ui->view_overdraw = overdraw;
+	g_ui->view_height = g_ui->screen_height - overdraw;
+}
+OPENBW_EXPORT(openbw_view_height) int openbw_view_height() {
+	return g_ui ? (int)g_ui->view_height : 0;
+}
 OPENBW_EXPORT(openbw_minimap_bounds) int openbw_minimap_bounds(int field) {
 	if (field < 0 || field > 3) error("invalid minimap bounds field");
 	if (!g_ui) return 0;

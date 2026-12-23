@@ -268,12 +268,30 @@ if (process.argv[2] === '--test-interface') {
       }
     }
     const notch = {left: 47, right: 47, bottom: 21, angle: mirrored ? 270 : 90};
-    const largeMap = touchConsoleLayout(844, 390, {...prefs, minimap: 150}, 55, 164, 120, notch);
-    const mapEdge = mirrored ? 844 - largeMap.minimap.x - largeMap.map : largeMap.minimap.x;
-    assert.ok(mapEdge >= 47 && largeMap.map === 164, 'An enlarged map clears the cutout');
-    const short = touchConsoleLayout(844, 320, prefs, 48, 96, 120, notch);
-    assert.equal(short.mapInset, 0, 'Browser chrome does not displace the default minimap');
-    assert.equal(short.minimap.width, short.minimap.height);
+    for (const height of [320, 390]) {
+      const layoutAt = (minimap, minimapInset = prefs.minimapInset, insets = notch) => {
+        const options = {...prefs, minimap, minimapInset};
+        return touchConsoleLayout(844, height, options, 55, minimapSize(options, true, 844, height), 120, insets);
+      };
+      const standard = layoutAt(100);
+      for (const scale of [50, 100, 101, 110, 150, 200]) {
+        const layout = layoutAt(scale);
+        const mapEdge = mirrored ? 844 - layout.minimap.x - layout.map : layout.minimap.x;
+        assert.equal(mapEdge, 19, 'Map scale does not displace the outside edge');
+        assert.equal(layout.minimap.width, layout.minimap.height);
+        assert.equal(layout.info.width + layout.map, standard.info.width + standard.map,
+          'The center bar absorbs only the change in map size');
+        assert.deepEqual(layout.commands, standard.commands);
+        const guarded = layoutAt(scale, 'on');
+        assert.equal(guarded.mapInset, 47);
+        assert.equal(guarded.map, layout.map);
+        assert.equal(guarded.info.width, layout.info.width - 34);
+        assert.equal(mirrored ? 844 - guarded.minimap.x - guarded.map : guarded.minimap.x, 53);
+        assert.deepEqual(layoutAt(scale, 'on', {}), layoutAt(scale, 'off', {}));
+        assert.equal(layoutAt(scale, 'on', {...notch, angle: mirrored ? 90 : 270}).mapInset, 0);
+      }
+      assert.ok(layoutAt(200).map > standard.map, 'The enlarged map still grows');
+    }
     const flat = touchConsoleLayout(568, 320, {...prefs, consoleHeight: 'low'}, 48, 96, 120, {count: 12});
     assert.equal(flat.bridge, 81, 'Low retains its original height without a home indicator');
     assert.equal(flat.info.height, 64);
@@ -368,6 +386,10 @@ if (process.argv[2] === '--test-interface') {
     assert.throws(() => validateUIOptions({ [key]: -1 }));
   }
   assert.throws(() => validateUIOptions({ fullscreen: 'always' }));
+  assert.throws(() => validateUIOptions({ minimapInset: 'invalid' }));
+  assert.equal(validateUIOptions({}).holdMs, 350);
+  for (let holdMs = 150; holdMs <= 500; holdMs += 50) assert.equal(validateUIOptions({holdMs}).holdMs, holdMs);
+  for (const holdMs of [100, 175, 550, '350', null]) assert.throws(() => validateUIOptions({holdMs}));
   assert.throws(() => validateUIOptions({ appearance: 'unknown' }));
   assert.equal(resolveUIOptions({}, true).commands, 'contextual');
   assert.equal(resolveUIOptions({}, false).commands, 'full');

@@ -24,6 +24,29 @@ for (const [type, abilities] of profiles) {
   profiles.set(type, [...new Set(abilities.map(abilityFamily))].slice(0, 2));
 }
 
+const statNames = {
+  armor: 'Armor', plasma: 'Shield armor', attack: 'Attack', ground: 'Ground', air: 'Air',
+  interceptors: 'Interceptors', scarabs: 'Scarabs', kills: 'Kills',
+};
+
+export function unitStatsMarkup(records, iconURL) {
+  if (!records.length) return '';
+  const stats = records.map(record => {
+    const [kind, ...numbers] = record.split(',');
+    const [icon, level, value, hits] = numbers.map(Number);
+    const amount = hits > 1 ? `${value}×${hits}` : String(value);
+    const name = statNames[kind];
+    const description = `${name}: ${amount}` + (level >= 0 ? ` (level ${level})` : '');
+    const src = icon >= 0 ? iconURL(icon) : '';
+    const picture = src ? `<img alt="" src="${src}">` : '';
+    const badge = level >= 0 ? `<sup>${level}</sup>` : '';
+    return `<span class="unit-stat" data-kind="${kind}" title="${description}" aria-label="${description}">` +
+      `<span class="unit-symbol">${picture}${badge}</span><span class="unit-label">${name}</span>` +
+      `<strong>${amount}</strong></span>`;
+  });
+  return `<span class="unit-stats">${stats.join('')}</span>`;
+}
+
 export function compactCommandsEnabled(options, mobile, cursor, context) {
   return mobile && options.commands === 'contextual' && options.layout === 'adaptive' &&
     (cursor === 0 || cursor === 3) && context.split('\t')[1] === '0';

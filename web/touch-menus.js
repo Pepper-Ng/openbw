@@ -59,6 +59,7 @@ export function createTouchMenus(dialog, coarse) {
   choiceRow('touchHud', []);
   choiceRow('consoleButtons', []);
   choiceRow('consoleHeight', []);
+  choiceRow('minimapInset', []);
   choiceRow('consoleVisibility', []);
   choiceRow('objectiveButton', ['Right tab', 'Toolbar']);
   choiceRow('objectives', ['Collapsed', 'Expanded', 'Menu only']);

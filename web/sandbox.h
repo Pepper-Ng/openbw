@@ -968,6 +968,44 @@ struct play_ui : ui_functions {
 	const char* upgrade_name(const upgrade_type_t* up) { return stat_name(up->label - 1); }
 	const char* tech_name(const tech_type_t* te) { return stat_name(te->label - 1); }
 
+	// Single-selection panel records: kind, icon, upgrade level, value, hits.
+	// The global upgrade slot (60) denotes fixed attributes, not a player upgrade.
+	void append_unit_stats(const unit_t* unit) {
+		if (ut_resource(unit) || ut_invincible(unit) || !u_completed(unit) ||
+		    (u_hallucination(unit) && unit->owner == my_player)) return;
+		auto entry = [&](const char* kind, int icon, int level, int value, int hits = 1) {
+			card_text += format("\t%s,%d,%d,%d,%d", kind, icon, level, value, hits);
+		};
+		auto level = [&](UpgradeTypes id) {
+			return (int)id < 60 ? player_upgrade_level(unit->owner, id) : -1;
+		};
+		UpgradeTypes armor = unit->unit_type->armor_upgrade;
+		if (level(armor) >= 0)
+			entry("armor", get_upgrade_type(armor)->icon, level(armor), unit_armor(unit).integer_part());
+		if (unit->unit_type->has_shield) {
+			auto shields = UpgradeTypes::Protoss_Plasma_Shields;
+			entry("plasma", get_upgrade_type(shields)->icon, level(shields), level(shields));
+		}
+		const auto* ground = unit_or_subunit_ground_weapon(unit);
+		const auto* air = unit_or_subunit_air_weapon(unit);
+		const auto* attacker = unit_attacking_unit(unit);
+		auto weapon = [&](const char* kind, const weapon_type_t* w, int hits) {
+			entry(kind, w->icon, level(w->damage_upgrade), weapon_damage_amount(w, unit->owner).integer_part(),
+			      std::max(1, hits) * std::max(1, w->bullet_count));
+		};
+		if (ground) weapon(ground == air ? "attack" : "ground", ground, attacker->unit_type->max_ground_hits);
+		if (air && air != ground) weapon("air", air, attacker->unit_type->max_air_hits);
+		if (unit_is_carrier(unit)) {
+			weapon("attack", get_weapon_type(WeaponTypes::Pulse_Cannon), 1);
+			entry("interceptors", (int)UnitTypes::Protoss_Interceptor, -1, (int)unit_interceptor_count(unit));
+		} else if (unit_is_reaver(unit)) {
+			weapon("ground", get_weapon_type(WeaponTypes::Scarab), 1);
+			entry("scarabs", (int)UnitTypes::Protoss_Scarab, -1, (int)unit_scarab_count(unit));
+		}
+		if (unit->kill_count || ground || air || unit_is_carrier(unit) || unit_is_reaver(unit))
+			entry("kills", -1, -1, unit->kill_count);
+	}
+
 	// Pick a hotkey for `label`: first unused letter in the word, else any unused letter.
 	char pick_key(const char* label) {
 		auto used = [&](char c) { for (auto& cc : card) if (cc.key == c) return true; return false; };
@@ -1788,6 +1826,7 @@ struct play_ui : ui_functions {
 		fx_add(sel->blinded_by,                   "Blind");
 		fx_add(sel->parasite_flags,               "Parasited");
 		card_text += '\t'; if (!placing) card_text += fx.c_str();
+		if (current_selection.size() == 1 && !menu && !placing) append_unit_stats(sel);
 		for (auto& c : card) {
 			// Visibility does not remove keyboard commands from the active card.
 			if (!include_hidden && contextual_commands() &&

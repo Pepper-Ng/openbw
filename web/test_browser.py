@@ -352,12 +352,12 @@ class BrowserUI(unittest.TestCase):
         page.wait_for_function("document.querySelector('#card .command-grid').getBoundingClientRect().right <= 797")
         self.assert_touch_targets(page, "#card button,#classic-minimap,#topbar button")
         page.tap("#classic-minimap", position={"x": 55, "y": 106})
-        page.wait_for_function("() => __bw.x.openbw_camera(1) + __bw.x.openbw_framebuffer_height() === __bw.x.openbw_map_h()*32")
+        page.wait_for_function("() => __bw.x.openbw_camera(1) + __bw.x.openbw_view_height() === __bw.x.openbw_map_h()*32")
         self.assert_full_menu_backdrop(page)
 
     def assert_full_menu_backdrop(self, page):
         screen = page.locator("#screen")
-        view = "()=>[__bw.x.openbw_camera(0),__bw.x.openbw_camera(1),__bw.x.openbw_framebuffer_height()]"
+        view = "()=>[__bw.x.openbw_camera(0),__bw.x.openbw_camera(1),__bw.x.openbw_framebuffer_height(),__bw.x.openbw_view_height()]"
         before = page.evaluate(view)
         page.tap("#settingsbtn")
         expect(page.locator("#settings")).to_be_visible()
@@ -376,6 +376,86 @@ class BrowserUI(unittest.TestCase):
         page.tap("#settings-close")
         expect(screen).to_have_attribute("height", str(before[2]))
         self.assertEqual(page.evaluate(view), before)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_mobile_insets_and_unit_stats(self):
+        for hud in ("classic", "compact"):
+            page = self.open_page(750, 320, True, touchHud=hud, consoleHeight="low", minimap=200, tips="off")
+            page.add_style_tag(content="""body.classic-touch #classic-console, #wrap::before {
+                padding: 0 47px 21px; }""")
+            page.tap("#campaign-start")
+            page.tap("#briefing-begin")
+            page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+            page.tap("#touch-tools")
+            page.tap("#quick-army")
+            tiles = page.locator("#wires canvas")
+            expect(tiles).to_have_count(5)
+            expect(page.locator(".unit-stats")).to_have_count(0)
+            tiles.first.tap()
+            expect(tiles).to_have_count(1)
+            heading = page.locator("#card .card-heading")
+            expect(heading.locator('[data-kind="attack"]')).to_have_attribute("title", "Attack: 6 (level 0)")
+            expect(heading.locator('[data-kind="armor"]')).to_have_attribute("title", "Armor: 0 (level 0)")
+            expect(heading.locator('.unit-stat img')).to_have_count(2)
+            for width, height in [(750, 320), (844, 390), (720, 340)]:
+                with self.subTest(hud=hud, width=width):
+                    page.set_viewport_size({"width": width, "height": height})
+                    page.wait_for_function("() => __bw.x.openbw_framebuffer_width() === innerWidth")
+                    self.assertTrue(page.evaluate("""() => {
+                      const screen = document.getElementById('screen');
+                      const r = screen.getBoundingClientRect();
+                      return r.left === 0 && r.right === innerWidth &&
+                        document.elementFromPoint(2,90) === screen;
+                    }"""))
+                    self.assertTrue(heading.evaluate("""e => e.scrollHeight <= e.clientHeight + 1 &&
+                      e.scrollWidth <= e.clientWidth + 1 && [...e.querySelectorAll('img')].every(i=>i.naturalWidth)"""))
+                    if hud == "classic":
+                        minimap = page.locator("#classic-minimap")
+                        self.assertEqual(minimap.bounding_box()["x"], 19)
+                        self.assertTrue(minimap.evaluate("""map => {
+                          const rect = map.getBoundingClientRect();
+                          const frame = document.querySelector('#classic-frame');
+                          const info = document.querySelector('#classic-console');
+                          const start = parseFloat(getComputedStyle(info).getPropertyValue('--ct-info-left'));
+                          return document.elementFromPoint(2,rect.top+rect.height/2) === frame &&
+                            start === rect.right + 22;
+                        }"""))
+                    else:
+                        self.assertEqual(page.evaluate("__bw.x.openbw_framebuffer_height()"), height)
+                        self.assertTrue(page.evaluate("document.elementFromPoint(2,innerHeight-10).id === 'screen'"))
+                        self.assertGreaterEqual(page.evaluate("__bw.x.openbw_minimap_bounds(0)"), 47)
+            heading.tap()
+            expect(page.locator("#command-detail")).to_contain_text("Attack: 6 (level 0)")
+            expect(page.locator("#command-detail")).to_contain_text("Kills: 0")
+            page.close()
+
+    def test_classic_touch_minimap_inset(self):
+        page = self.open_page(844, 390, True, touchHud="classic", minimap=200)
+        page.add_style_tag(content="body.classic-touch #classic-console { padding: 0 47px 21px; }")
+        self.sandbox(page)
+        minimap = page.locator("#classic-minimap")
+        minimap.wait_for()
+        original = minimap.bounding_box()
+        self.assertEqual(original["x"], 19)
+        choices = page.locator('[data-setting="minimapInset"]')
+        for selected, action in [("on", "cancel"), ("on", "apply"), ("off", "apply")]:
+            page.tap("#settingsbtn")
+            page.tap("#settings [data-options-open]")
+            page.tap("#tab-hud")
+            choices.locator(f'[data-choice="{selected}"]').tap()
+            expect(choices.locator(f'[data-choice="{selected}"]')).to_have_attribute("aria-pressed", "true")
+            page.tap("#options-" + action)
+            if page.is_visible("#settings"):
+                page.tap("#settings-close")
+            inset = action == "apply" and selected == "on"
+            page.wait_for_function("x => document.querySelector('#classic-minimap').getBoundingClientRect().left === x",
+                                   arg=53 if inset else 19)
+            self.assertEqual(minimap.bounding_box()["width"], original["width"])
+            self.assertEqual(page.evaluate("document.elementFromPoint(2,340).id"),
+                             "screen" if inset else "classic-frame")
+            if action == "apply":
+                self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('openbw-interface-v1')).options.minimapInset"),
+                                 selected)
 
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
     def test_classic_touch_low(self):
@@ -650,6 +730,23 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator('[data-preference="selectionScale"]')).to_have_value("100")
         page.tap("#options-cancel")
         expect(dialog).to_be_hidden()
+
+    def test_long_press_setting(self):
+        page = self.open_page(750, 320, True)
+        for key, value, action in [("Home", 150, "apply"), ("End", 500, "cancel")]:
+            page.tap("#start-navigation button")
+            page.tap("#tab-controls")
+            if not page.is_visible("#hold-ms"):
+                page.tap("details:has(#hold-ms) summary")
+            slider = page.locator("#hold-ms")
+            expect(slider).to_have_value("350" if key == "Home" else "150")
+            slider.press(key)
+            expect(slider).to_have_attribute("aria-valuetext", f"{value} ms")
+            expect(page.locator("#hold-ms-value")).to_have_text(f"{value} ms")
+            page.tap("#options-" + action)
+            page.reload()
+            page.wait_for_selector("#mode-campaign")
+            self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('openbw-interface-v1')).options.holdMs"), 150)
 
     def test_touch_and_preferences(self):
         page = self.open_page(390, 844, True)
@@ -1215,9 +1312,10 @@ class BrowserUI(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("OPENBW_BUNKER"), "Requires prepared terran03 mission")
     def test_scv_bunker(self):
-        for preference, expected in [("repair", 34), ("enter", 92), ("select", None)]:
-            with self.subTest(preference=preference):
-                page = self.open_page(640, 360, True, scvTap=preference, workerAction="repair")
+        for preference, expected, threshold in [("repair", 34, 350), ("enter", 92, 350), ("select", None, 350),
+                                                ("repair", 92, 150), ("repair", 34, 500)]:
+            with self.subTest(preference=preference, threshold=threshold):
+                page = self.open_page(640, 360, True, scvTap=preference, workerAction="repair", holdMs=threshold)
                 page.goto(BASE + "?campaign-debug=1&mission=terran03&autostart=1")
                 page.tap("#briefing-begin")
                 page.wait_for_function("window.__bw.x.openbw_frame() > 2")
@@ -1234,7 +1332,20 @@ class BrowserUI(unittest.TestCase):
                   x.openbw_debug_select(+worker,0);
                 }""")
                 page.wait_for_selector('#card [aria-label="Repair"]')
-                page.touchscreen.tap(320, 180)
+                if threshold == 350:
+                    page.touchscreen.tap(320, 180)
+                else:
+                    # Identical 250 ms touch: only the shorter threshold should board.
+                    page.evaluate("""() => {
+                      const canvas = document.getElementById('screen');
+                      const touch = {identifier:1, target:canvas, clientX:320, clientY:180};
+                      for (const [type,stamp] of [['touchstart',100],['touchend',350]]) {
+                        const event = new Event(type, {cancelable:true});
+                        Object.assign(event, {touches:type==='touchstart'?[touch]:[], changedTouches:[touch]});
+                        Object.defineProperty(event,'timeStamp',{value:stamp});
+                        canvas.dispatchEvent(event);
+                      }
+                    }""")
                 if expected:
                     page.wait_for_function("order => +readUnits().find(row => row[0]===worker)[5] === order",
                                            arg=expected, timeout=3500)

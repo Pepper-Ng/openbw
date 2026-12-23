@@ -19,14 +19,14 @@ export const DEFAULT_UI_OPTIONS = Object.freeze({
   placement: 'camera', groundTap: 'move',
   portraitSize: 'balanced', landscapeSize: 'balanced', hand: 'right', quick: 'on',
   buildDock: 'beside', buildLabels: 'auto', objectiveButton: 'right', touchFavorite: 'none',
-  ...tapProfiles.balanced, workerAction: 'attack', holdDetails: 'on', haptics: 'off', wake: 'off',
+  ...tapProfiles.balanced, workerAction: 'attack', holdDetails: 'on', holdMs: 350, haptics: 'off', wake: 'off',
   layouts: Object.freeze({}), radius: '0', armyPriority: 'off', repeatBuild: 'off', returnSelection: 'off',
   groupCount: '3', production: 'off', grid: 'off', lens: 'off', idleAssist: 'off',
   eventCamera: 'off', briefingStart: 'pause',
   dialogue: 'auto', tips: 'on',
   hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
   touchHud: 'compact', consoleButtons: 'icons', touchPortrait: 'static',
-  consoleHeight: 'balanced', consoleVisibility: 'always',
+  consoleHeight: 'balanced', consoleVisibility: 'always', minimapInset: 'off',
   edgeSpeed: '16', sensitivity: '100', middlePan: 'on', bars: 'selected', workers: 'menu',
   groups: 'menu', labels: 'both', selectionScale: '100', textScale: '100', commandScale: '100',
   wireHealth: 'off', panelSide: 'right', saveIndicator: 'pulse', notificationTime: '2200',
@@ -50,7 +50,7 @@ const choices = {
   hud: ['compact', 'classic'],
   touchHud: ['compact', 'classic'], consoleButtons: ['icons', 'actions'],
   touchPortrait: ['hidden', 'static', 'archive', 'radio'],
-  consoleHeight: ['low', 'balanced', 'large'], consoleVisibility: ['always', 'selected'],
+  consoleHeight: ['low', 'balanced', 'large'], consoleVisibility: ['always', 'selected'], minimapInset: ['off', 'on'],
   portraits: ['static', 'archive', 'radio'],
   briefingPortraits: ['auto', 'archive', 'static'],
   edgeSpeed: ['0', '8', '16', '24', '32'], sensitivity: ['50', '75', '100', '125', '150', '200'],
@@ -77,6 +77,11 @@ const choices = {
 export function validateUIOptions(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid interface options.');
   const result = { ...DEFAULT_UI_OPTIONS };
+  if (value.holdMs !== undefined) {
+    if (!Number.isInteger(value.holdMs) || value.holdMs < 150 || value.holdMs > 500 || value.holdMs % 50)
+      throw new Error('Long press must be between 150 and 500 ms in steps of 50 ms.');
+    result.holdMs = value.holdMs;
+  }
   for (const [key, values] of Object.entries(choices)) {
     if (value[key] !== undefined) {
       if (!values.includes(value[key])) throw new Error(`Invalid interface option: ${key}.`);
@@ -369,7 +374,9 @@ export function createInterfaceOptions() {
   };
   const updateOutputs = () => {
     for (const range of form.querySelectorAll('input[type="range"][data-preference]')) {
-      range.previousElementSibling.querySelector('output').value = `${range.value}%`;
+      const text = range.dataset.preference === 'holdMs' ? `${range.value} ms` : `${range.value}%`;
+      range.previousElementSibling.querySelector('output').value = text;
+      range.setAttribute('aria-valuetext', text);
     }
   };
   const populate = () => {

@@ -80,7 +80,7 @@ export function createPlayTools(x, options, notify, recall, tickRate, {read, ico
       let hold, inspected = false;
       key.onpointerdown = () => {
         inspected = false;
-        hold = setTimeout(() => { inspected = true; notify(title); }, 450);
+        hold = setTimeout(() => { inspected = true; notify(title); }, options.resolved.holdMs);
       };
       key.onpointerup = key.onpointercancel = key.onpointerleave = () => clearTimeout(hold);
       key.onclick = () => { if (!inspected) recall(index); };

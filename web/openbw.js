@@ -24,7 +24,7 @@ const { createPlayTools } = await import('./play-tools.js?v=' + (DEV ? Date.now(
 const { setupLibrary, setupLobbyChat } = await import('./setup-tools.js?v=' + (DEV ? Date.now() : BUILD));
 const { setupTouch, touchMessage, createTouchModes, resolveTouchAction } = await import('./touch.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPortraitPlayer } = await import('./portraits.js?v=' + (DEV ? Date.now() : BUILD));
-const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates } = await import('./gameplay-ui.js?v=' + (DEV ? Date.now() : BUILD));
+const { compactCommandsEnabled, createCompactCommands, createObjectiveUpdates, unitStatsMarkup } = await import('./gameplay-ui.js?v=' + (DEV ? Date.now() : BUILD));
 const { classicCommandPage, classicEdgeScrollDirection, createClassicHud } = await import('./classic-hud.js?v=' + (DEV ? Date.now() : BUILD));
 const { campaignVariants, resolveCampaignMission } = await import('./campaign-variants.js?v=' + (DEV ? Date.now() : BUILD));
 
@@ -712,16 +712,27 @@ function wireInput(canvas, x) {
   const updateZoomButtons = () => {
     $('touch-zoom-out').disabled = zoom <= minimumZoom();
     $('touch-zoom-in').disabled = viewZoom() >= zoomMax();
+    const options = interfaceOptions.resolved;
+    if (options.classicTouch) updateHUDPlacement();
     const bounds = canvas.getBoundingClientRect();
     const scaleX = bounds.width / x.openbw_framebuffer_width();
     const scaleY = bounds.height / x.openbw_framebuffer_height();
+    const wrap = $('wrap');
+    const compact = coarsePointer() && !options.classicTouch;
+    const safe = compact ? getComputedStyle(wrap, '::before') : null;
+    const side = safe && (options.mirrored ? safe.paddingRight : safe.paddingLeft);
+    const overdraw = options.classicTouch && document.body.classList.contains('console-overdraw')
+      ? parseFloat(getComputedStyle(wrap).getPropertyValue('--ct-reserve')) : 0;
+    x.openbw_set_hud_insets(compact ? Math.round(parseFloat(side) / scaleX) : 0,
+      compact ? Math.round(parseFloat(safe.paddingBottom) / scaleY) : 0, Math.round(overdraw / scaleY));
     x.openbw_set_minimap_size(Math.round(interfaceOptions.minimapSize / scaleX));
-    const mapRight = 4 + x.openbw_minimap_bounds(2);
+    const mapRight = options.mirrored ? x.openbw_framebuffer_width() - x.openbw_minimap_bounds(0)
+      : x.openbw_minimap_bounds(0) + x.openbw_minimap_bounds(2);
     const mapHeight = x.openbw_minimap_bounds(3);
     const inset = interfaceOptions.resolved.mirrored ? innerWidth - bounds.right : bounds.left;
     document.body.style.setProperty('--minimap-edge', `${Math.ceil(inset + mapRight * scaleX + 8)}px`);
     document.body.style.setProperty('--touch-rows', mapHeight * scaleY >= 90 ? '2' : '1');
-    updateHUDPlacement();
+    if (!options.classicTouch) updateHUDPlacement();
   };
   let lastHUDLayout = '';
   function updateHUDPlacement() {
@@ -765,9 +776,11 @@ function wireInput(canvas, x) {
     const group = count > 1 && wires.parentElement === $('hud');
     const gap = group ? parseFloat(getComputedStyle(wires).columnGap) : 0;
     const groupWidth = group ? count * wires.firstElementChild.offsetWidth + (count - 1) * gap : 0;
-    const width = above ? canvasBounds.width - 16 : stacked ? Math.max(96, innerWidth - gapLeft - 8)
+    const safe = above ? getComputedStyle($('wrap'), '::before') : null;
+    const paddingLeft = above ? parseFloat(safe.paddingLeft) : 0;
+    const width = above ? canvasBounds.width - paddingLeft - parseFloat(safe.paddingRight) - 16 : stacked ? Math.max(96, innerWidth - gapLeft - 8)
       : Math.max(96, Math.min(Math.max(360, groupWidth), Math.floor(gapRight - gapLeft)));
-    const left = above ? canvasBounds.left + 8 : stacked ? gapLeft : Math.max(gapLeft, Math.min((innerWidth - width) / 2, gapRight - width));
+    const left = above ? canvasBounds.left + paddingLeft + 8 : stacked ? gapLeft : Math.max(gapLeft, Math.min((innerWidth - width) / 2, gapRight - width));
     document.body.style.setProperty('--selection-left', `${Math.round(left)}px`);
     document.body.style.setProperty('--selection-width', `${Math.round(width)}px`);
     const single = touch && info && count === 1 && width >= 184 && !status.childElementCount;
@@ -836,8 +849,9 @@ function wireInput(canvas, x) {
     layoutObserver.observe($(id));
   // Turning the phone between landscape orientations can swap the cutout
   // side without resizing the viewport or changing its safe-area insets.
-  window.screen.orientation?.addEventListener('change', invalidateLayout);
-  window.addEventListener('orientationchange', invalidateLayout);
+  const rotate = () => { if (interfaceOptions.resolved.classicTouch) wireInput.resize(); };
+  window.screen.orientation?.addEventListener('change', rotate);
+  window.addEventListener('orientationchange', rotate);
   interfaceOptions.subscribe(invalidateLayout);
   $('mission-objectives').addEventListener('toggle', invalidateLayout);
   wireInput.refreshLayout = () => {
@@ -845,6 +859,10 @@ function wireInput(canvas, x) {
     layoutDirty = false;
     interfaceOptions.refreshHUD();
     updateHUDPlacement();
+    if (coarsePointer()) {
+      const [width, height] = winSize();
+      if (width !== x.openbw_framebuffer_width() || height !== x.openbw_framebuffer_height()) wireInput.resize();
+    }
   };
   wireInput.updateMinimap = updateZoomButtons;
   const applyZoom = () => {
@@ -899,7 +917,7 @@ function wireInput(canvas, x) {
     x.openbw_pan(Math.round(e.deltaX * scale), Math.round(e.deltaY * scale));
   }, { passive: false });
 
-  const LONG_MS = 350, DOUBLE_TAP_MS = 300, MOVE_PX = 12, MOVE2 = MOVE_PX * MOVE_PX;
+  const DOUBLE_TAP_MS = 300, MOVE_PX = 12, MOVE2 = MOVE_PX * MOVE_PX;
   const d2 = (ax, ay, bx, by) => (ax - bx) ** 2 + (ay - by) ** 2;
   let tt = null;
   let lastSelectionTap = null;
@@ -924,7 +942,6 @@ function wireInput(canvas, x) {
   const cancelTouch = () => {
     lastSelectionTap = null;
     if (!tt) return;
-    clearTimeout(tt.timer);
     if (tt.mode === 'box') {
       x.openbw_touch_box?.(0);
       x.openbw_mouse_button(0, 1, tt.x | 0, tt.y | 0, 1);
@@ -979,7 +996,7 @@ function wireInput(canvas, x) {
     button.addEventListener('pointerdown', (event) => {
       assigned = false;
       button.classList.add('holding');
-      holdTimer = setTimeout(save, 450);
+      holdTimer = setTimeout(save, interfaceOptions.resolved.holdMs);
       button.setPointerCapture(event.pointerId);
     });
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
@@ -1026,9 +1043,7 @@ function wireInput(canvas, x) {
       return;
     }
     tt = { id: t.identifier, x0: px, y0: py, x: px, y: py, cx: t.clientX, cy: t.clientY,
-      mode: 'pending', armed: false };
-    const gesture = tt;
-    tt.timer = setTimeout(() => { if (tt === gesture) tt.armed = true; }, LONG_MS);
+      mode: 'pending', holdAt: e.timeStamp + interfaceOptions.resolved.holdMs };
   }, { passive: false });
 
   canvas.addEventListener('touchmove', (e) => {
@@ -1064,8 +1079,7 @@ function wireInput(canvas, x) {
       return;
     }
     if (tt.mode === 'pending' && far) {
-      clearTimeout(tt.timer);
-      if (tt.armed) {
+      if (e.timeStamp >= tt.holdAt) {
         tt.mode = 'box';
         x.openbw_touch_box?.(1);
         x.openbw_key(modes.queue ? 1 : 0, 0, 225);
@@ -1094,7 +1108,6 @@ function wireInput(canvas, x) {
     }
     const t = [...e.changedTouches].find((c) => c.identifier === tt.id);
     if (!t) return;
-    clearTimeout(tt.timer);
     let [px, py] = xy(t);
     if (tt.mode === 'placement' || tt.mode === 'placement-pan') {
       lastSelectionTap = null;
@@ -1114,19 +1127,20 @@ function wireInput(canvas, x) {
       const targeting = cursor === 1 || cursor === 2 || cursor === 4;
       const now = performance.now();
       const prefs = interfaceOptions.resolved;
-      if (!targeting && touchControls && !tt.armed && Number(prefs.radius)) {
+      const held = e.timeStamp >= tt.holdAt;
+      if (!targeting && touchControls && !held && Number(prefs.radius)) {
         const radius = Math.round(Number(prefs.radius) * canvas.width / canvas.getBoundingClientRect().width);
         const snap = x.openbw_touch_snap?.(px,py,radius);
         if (snap) { px += (snap & 255) - 64; py += (snap >> 8) - 64; }
       }
-      const action = !targeting && touchControls && resolveTouchAction(x, prefs, px, py, tt.armed, modes.queue);
+      const action = !targeting && touchControls && resolveTouchAction(x, prefs, px, py, held, modes.queue);
       if (action === 2) {
         lastSelectionTap = null;
         x.openbw_render(now);
       } else {
-        const button = targeting || action === 1 ? 1 : action === 3 || tt.armed ? 3 : !touchControls ? 1
+        const button = targeting || action === 1 ? 1 : action === 3 || held ? 3 : !touchControls ? 1
           : x.openbw_touch_button ? x.openbw_touch_button(px | 0, py | 0) : 1;
-        const selectionTap = button === 1 && !targeting && !tt.armed;
+        const selectionTap = button === 1 && !targeting && !held;
         const doubleTap = selectionTap && lastSelectionTap && now - lastSelectionTap.time <= DOUBLE_TAP_MS
           && d2(t.clientX, t.clientY, lastSelectionTap.x, lastSelectionTap.y) <= MOVE2;
         tap(button, px, py, doubleTap ? 2 : 1);
@@ -2460,6 +2474,7 @@ async function boot(session) {
     if (t0[1] && !classicGroup) titleHtml += `<span class="stat">${t0[1]}</span>`;
     if (t0[2] && !classicGroup) titleHtml += `<span class="stat">${t0[2]}</span>`;
     if (t0[3] && !classicGroup) titleHtml += `<span class="fx">${t0[3]}</span>`;   // status effects (blind, parasite, …)
+    if (t0.length > 4 && !group) titleHtml += unitStatsMarkup(t0.slice(4), iconURL);
     const shortcutSettings = interfaceOptions.preferences.hotkeys;
     const keyHints = new Map(shortcuts.activeShortcuts(live.rows, shortcutSettings, live.visible).map(row => [row.id, row.chord]));
     const shortcutRows = shortcuts.commandShortcuts(text);
@@ -2536,9 +2551,9 @@ async function boot(session) {
     classicHud.apply();
     if (options.resolution !== previousResolution) {
       previousResolution = options.resolution;
-      const w = x.openbw_framebuffer_width(), h = x.openbw_framebuffer_height();
+      const w = x.openbw_framebuffer_width(), h = x.openbw_view_height();
       wireInput.resize();
-      x.openbw_pan(Math.round((w - x.openbw_framebuffer_width()) / 2), Math.round((h - x.openbw_framebuffer_height()) / 2));
+      x.openbw_pan(Math.round((w - x.openbw_framebuffer_width()) / 2), Math.round((h - x.openbw_view_height()) / 2));
     }
     gameMenu.refresh();
     applyCommandPresentation();
@@ -2718,7 +2733,7 @@ async function boot(session) {
             const same = wireTap?.id === id;
             if (wireTap) clearTimeout(wireTap.timer);
             wireTap = null;
-            if (performance.now() - down.time >= 450) x.openbw_select_wire(id, 1, 0);
+            if (performance.now() - down.time >= interfaceOptions.resolved.holdMs) x.openbw_select_wire(id, 1, 0);
             else if (rows.length === 1) x.openbw_center_selection();
             else if (same) x.openbw_select_wire(id, 0, 1);
             else wireTap = {id, tile: c, timer: setTimeout(flushWireTap, 245)};

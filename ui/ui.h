@@ -788,12 +788,13 @@ struct ui_functions: ui_util_functions {
 
 	size_t view_width;
 	size_t view_height;
+	size_t view_overdraw = 0;
 	fp16 view_scale;
 
 	rect_t<xy_t<size_t>> screen_tile_bounds() {
 		size_t from_tile_y = screen_pos.y / 32u;
 		if (from_tile_y >= game_st.map_tile_height) from_tile_y = 0;
-		size_t to_tile_y = (screen_pos.y + view_height + 31) / 32u;
+		size_t to_tile_y = (screen_pos.y + view_height + view_overdraw + 31) / 32u;
 		if (to_tile_y > game_st.map_tile_height) to_tile_y = game_st.map_tile_height;
 		size_t from_tile_x = screen_pos.x / 32u;
 		if (from_tile_x >= game_st.map_tile_width) from_tile_x = 0;
@@ -1582,8 +1583,11 @@ struct ui_functions: ui_util_functions {
 			minimap_height = (size_t)(minimap_height / minimap_scale + 0.5);
 		}
 		if (screen_width < minimap_width || screen_height < minimap_height) return {};
-		int map_screen_x = minimap_right && !external_minimap ? (int)(screen_width - minimap_width) - 4 : 4;
-		int map_screen_y = screen_height - 4 - minimap_height;
+		const int margin_x = (int)(screen_width - minimap_width);
+		const int margin_y = (int)(screen_height - minimap_height);
+		const int edge = std::min(margin_x, 4 + (external_minimap ? 0 : minimap_inset.x));
+		int map_screen_x = minimap_right && !external_minimap ? margin_x - edge : edge;
+		int map_screen_y = std::max(0, margin_y - 4 - (external_minimap ? 0 : minimap_inset.y));
 		rect area;
 		area.from = {map_screen_x, map_screen_y};
 		area.to = area.from + xy{(int)minimap_width, (int)minimap_height};
@@ -1592,6 +1596,7 @@ struct ui_functions: ui_util_functions {
 
 	bool minimap_terrain = true;
 	bool minimap_right = false;
+	xy minimap_inset = {0, 0};
 	// View zoom: the host renders the frame at window/zoom and upscales, so the
 	// minimap is drawn at 1/scale to come out at a constant on-screen size. The
 	// click mappings (move_minimap etc.) are ratio-based and adapt automatically.
@@ -1931,6 +1936,7 @@ struct ui_functions: ui_util_functions {
 		view_scale = fp16::integer(1);
 		view_width = (fp16::integer(screen_width) / view_scale).integer_part();
 		view_height = (fp16::integer(screen_height) / view_scale).integer_part();
+		view_overdraw = 0;
 		view_scale = (ufp16::integer(screen_width) / view_width).as_signed();
 		window_surface.reset();
 		indexed_surface.reset();
@@ -2225,6 +2231,10 @@ struct ui_functions: ui_util_functions {
 		if (screen_pos.x < 0) screen_pos.x = 0;
 
 		uint8_t* data = (uint8_t*)indexed_surface->lock();
+		if (view_overdraw && screen_pos.y + screen_height > game_st.map_height) {
+			const size_t first = game_st.map_height - screen_pos.y;
+			std::memset(data + first * indexed_surface->pitch, 0, (screen_height - first) * indexed_surface->pitch);
+		}
 		draw_tiles(data, indexed_surface->pitch);
 		draw_sprites(data, indexed_surface->pitch);
 		if (fog_player >= 0) draw_fog(data, indexed_surface->pitch);

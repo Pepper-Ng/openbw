@@ -252,10 +252,10 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
     }
   };
   function resizeKeepingCenter() {
-    const width = x.openbw_framebuffer_width(), height = x.openbw_framebuffer_height();
+    const width = x.openbw_framebuffer_width(), height = x.openbw_view_height();
     wireInput.resize();
     x.openbw_pan(Math.round((width - x.openbw_framebuffer_width()) / 2),
-      Math.round((height - x.openbw_framebuffer_height()) / 2));
+      Math.round((height - x.openbw_view_height()) / 2));
   }
   let menuView = null;
   function menuChanged(open) {
@@ -296,7 +296,7 @@ export function createClassicHud({ engine: x, options, race, iconURL, wireInput,
     console.classList.toggle('selection-only', touch && options.resolved.consoleVisibility === 'selected');
     if (changed) $('classic-page').textContent = '';
     if (touch) mobile.update();
-    const layout = `${active}:${touch}:${innerWidth}:${innerHeight}:${active ? `${metrics.height}:${metrics.overlap}` : 0}:${touch ? document.body.style.getPropertyValue('--ct-reserve') : ''}`;
+    const layout = `${active}:${touch}:${innerWidth}:${innerHeight}:${active ? `${metrics.height}:${metrics.overlap}` : 0}:${touch ? document.body.style.getPropertyValue('--ct-reserve') : ''}:${document.body.classList.contains('console-overdraw')}`;
     const resized = layout !== lastLayout;
     lastLayout = layout;
     x.openbw_set_external_minimap(enabled ? 1 : 0);

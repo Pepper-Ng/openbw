@@ -14026,6 +14026,10 @@ struct state_functions {
 			int target_owner = u->owner == 11 ? u->sprite->owner : u->owner;
 			if (source_owner >= 0 && source_owner < 12 && source_owner != target_owner && !st.alliances[source_owner][target_owner] && !u_hallucination(u) && !ut_turret(u)) {
 				++st.killed_unit_counts[source_owner][u->unit_type->id];
+				// Attribute turret and launched fighter kills to their selectable unit.
+				unit_t* attacker = source_unit ? unit_main_unit(source_unit) : nullptr;
+				if (attacker && unit_is_fighter(attacker) && attacker->fighter.parent) attacker = attacker->fighter.parent;
+				if (attacker && attacker->owner == source_owner) ++attacker->kill_count;
 			}
 		}
 	}

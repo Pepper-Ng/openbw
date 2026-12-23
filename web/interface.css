@@ -310,6 +310,34 @@ summary { cursor: pointer; }
 #settings [data-touch-group][hidden] { display: none; }
 #settings .control-buttons:has([data-touch-group]) { flex-wrap: wrap; }
 #wires canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.unit-stats, .unit-stat { display: inline-flex; justify-content: center; align-items: center; }
+.unit-stats { flex-basis: 100%; gap: 10px; font: 11px/1.15 system-ui; color: #bacbd2; }
+.unit-stat { gap: 3px; white-space: nowrap; }
+.unit-stat strong { font-variant-numeric: tabular-nums; color: #f2f6f7; }
+.unit-symbol { position: relative; flex: none; }
+.unit-symbol img { display: block; width: 24px; height: 22px; object-fit: contain; image-rendering: pixelated; }
+.unit-symbol sup { position: absolute; bottom: -1px; right: -2px; font: 700 10px/1 system-ui;
+  background: #05090c; color: #ffdd8a; padding: 1px 2px; border-radius: 2px; }
+.unit-symbol:empty { display: none; }
+#classic-info #classic-unit-details {
+  width: auto; right: calc(8px * var(--classic-scale)); text-align: center;
+  max-height: calc(84px * var(--classic-scale)); container: classic-info / inline-size;
+}
+#classic-unit-details .unit-stats { margin-top: calc(7px * var(--classic-scale)); }
+#classic-unit-details .unit-symbol img { width: calc(34px * var(--classic-scale)); height: calc(32px * var(--classic-scale)); }
+#classic-unit-details .unit-symbol sup { font-size: calc(12px * var(--classic-scale)); }
+#classic-info:has(#status:not(:empty)) #classic-unit-details .unit-stats { display: none; }
+#classic-info #classic-unit-vitals { top: calc(52px * var(--classic-scale)); height: calc(36px * var(--classic-scale)); }
+#classic-info #classic-unit-vitals .stat { font-size: calc(10px * var(--classic-scale)); line-height: 1.15; }
+#classic-info:has(#classic-unit-vitals .stat:nth-child(3)) #wires canvas.big {
+  width: calc(52px * var(--classic-scale)) !important; height: calc(52px * var(--classic-scale)) !important;
+  align-self: start; image-rendering: auto;
+}
+#classic-info:not(:has(#classic-unit-vitals .stat:nth-child(3))) #classic-unit-vitals { top: calc(64px * var(--classic-scale)); }
+#hud #card:not(.building-menu) .card-heading:has(.unit-stats) { max-height: 76px; container: compact-info / inline-size; }
+@container classic-info (max-width: 430px) {
+  .unit-stat:has(img) .unit-label { display: none; }
+}
 #play-shortcuts[hidden], #play-metrics[hidden], #group-overview[hidden],
 body:has(#mission-hud:not([hidden])) #play-shortcuts:empty { display: none; }
 #play-shortcuts button, #group-overview button { min-height: var(--tool); min-width: var(--tool); margin: 0;
