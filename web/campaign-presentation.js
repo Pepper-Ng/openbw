@@ -171,13 +171,12 @@ export function updateRecord(id, fields) {
   } catch (error) { console.warn('Mission record not saved', error); }
 }
 
-export function presentResult(stats, seconds, recordId, victory) {
+function presentHighlights(stats, seconds, recordId, victory) {
   const panel = $('go-highlights');
   panel.replaceChildren();
-  if (!stats) return;
-  const [, , , units, buildings, minerals, gas, score, lost, kills] = stats;
+  const [, , , units, buildings, minerals, gas, score, lost, kills] = stats || [];
   const last = {seconds, units, buildings, minerals, gas, score, lost, kills};
-  if (recordId && victory) updateRecord(recordId, {last});
+  if (stats && recordId && victory) updateRecord(recordId, {last});
   const highlights = [['Time', clock(seconds)], ['Trained', units], ['Buildings', buildings],
     ['Lost', lost], ['Kills', kills], ['Score', score]];
   for (const [name, value] of highlights) {
@@ -187,6 +186,81 @@ export function presentResult(stats, seconds, recordId, victory) {
     tile.append(count, name);
     panel.append(tile);
   }
+}
+
+function presentStatistics(players) {
+  const races = ['Zerg', 'Terran', 'Protoss'];
+  const colors = ['#f40404', '#0c48cc', '#2cb494', '#88409c', '#f88c14', '#703014', '#cce0d0', '#fcfc38'];
+  const columns = ['Player', 'Units', 'Buildings', 'Minerals', 'Gas', 'Score'];
+  const table = $('go-stats');
+  table.replaceChildren();
+  const header = table.createTHead().insertRow();
+  for (const name of columns) {
+    const label = document.createElement('th');
+    label.scope = 'col';
+    label.textContent = name;
+    header.append(label);
+  }
+  const body = table.createTBody();
+  for (const [me, race, color, ...values] of players) {
+    const row = body.insertRow();
+    if (me) row.className = 'me';
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = colors[color] || '#888';
+    row.insertCell().append(swatch, races[race] || 'Player');
+    for (let i = 1; i < columns.length; ++i) {
+      const cell = row.insertCell();
+      cell.dataset.label = columns[i];
+      cell.textContent = values[i - 1];
+    }
+  }
+
+  // Measure the rendered rows on rotation, including the stacked portrait layout.
+  const panel = $('go-table'), pager = $('go-pages'), rows = [...body.rows];
+  let first = 0, perPage = rows.length;
+  const showPage = page => {
+    const count = Math.ceil(rows.length / perPage);
+    first = ((page + count) % count) * perPage;
+    const last = Math.min(first + perPage, rows.length);
+    rows.forEach((row, i) => { row.hidden = i < first || i >= last; });
+    $('go-page').textContent = first + 1 === last ? `Player ${last} of ${rows.length}`
+      : `Players ${first + 1}–${last} of ${rows.length}`;
+  };
+  $('go-prev').onclick = () => showPage(first / perPage - 1);
+  $('go-more').onclick = () => showPage(first / perPage + 1);
+  const observer = new ResizeObserver(() => {
+    if (panel.hidden || !panel.clientHeight || !rows.length) return;
+    rows.forEach(row => { row.hidden = false; });
+    pager.hidden = table.offsetHeight <= panel.clientHeight;
+    const available = panel.clientHeight - pager.offsetHeight - table.tHead.offsetHeight;
+    const rowHeight = Math.max(...rows.map(row => row.getBoundingClientRect().height));
+    perPage = pager.hidden ? rows.length : Math.max(1, Math.floor(available / rowHeight));
+    showPage(Math.floor(first / perPage));
+  });
+  observer.observe(panel);
+  $('gameover').addEventListener('close', () => observer.disconnect(), {once: true});
+}
+
+export function presentResult(players, seconds, recordId, victory) {
+  presentHighlights(players.find(([me]) => me), seconds, recordId, victory);
+  presentStatistics(players);
+  const tabs = [...$('go-tabs').children];
+  for (const tab of tabs) {
+    tab.onclick = () => {
+      for (const item of tabs) {
+        const selected = item === tab;
+        item.setAttribute('aria-selected', String(selected));
+        item.tabIndex = selected ? 0 : -1;
+        $(item.getAttribute('aria-controls')).hidden = !selected;
+      }
+    };
+  }
+  $('go-tabs').hidden = !players.length;
+  const dialog = $('gameover');
+  // Looking at the map permanently leaves the results and replay controls.
+  dialog.oncancel = event => event.preventDefault();
+  dialog.showModal();
 }
 
 export function describeMission(id, assetId, title) {

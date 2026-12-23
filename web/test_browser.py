@@ -318,7 +318,15 @@ class BrowserUI(unittest.TestCase):
         expect(frame).to_have_attribute("width", "844")
         expect(page.locator("#screen")).to_have_attribute("width", "844")
         self.assertEqual(page.locator("#screen").evaluate("el => el.getBoundingClientRect().left"), 0)
-        self.assertGreaterEqual(page.locator("#classic-minimap").evaluate("el => el.getBoundingClientRect().left"), 47)
+        minimap = page.locator("#classic-minimap")
+        bounds = minimap.bounding_box()
+        self.assertLess(bounds["x"], 24)
+        self.assertGreaterEqual(bounds["y"], 270)
+        self.assertEqual(bounds["width"], bounds["height"])
+        face = page.locator("#pausebtn").evaluate("""el =>
+            el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, '::before').left)""")
+        self.assertAlmostEqual(face, bounds["x"], delta=1)
+        self.assert_touch_targets(page, "#topbar button,#classic-minimap")
         self.assertGreater(page.locator("#screen").evaluate("el => el.clientHeight"), 289)
         page.touchscreen.tap(422, 152)
         page.wait_for_selector('#card [aria-label="SCV"]')
@@ -335,7 +343,14 @@ class BrowserUI(unittest.TestCase):
         page.tap("#restore-hud")
         expect(frame).to_be_visible()
         self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().bottom"), 390)
-        self.assertLessEqual(page.locator("#card .command-grid").evaluate("e => e.getBoundingClientRect().right"), 797)
+        grid = page.locator("#card .command-grid")
+        self.assertEqual(grid.evaluate("e => e.getBoundingClientRect().right"), 837)
+        page.evaluate("""() => {
+            Object.defineProperty(screen.orientation, 'angle', {value: 270, configurable: true});
+            screen.orientation.dispatchEvent(new Event('change'));
+        }""")
+        page.wait_for_function("document.querySelector('#card .command-grid').getBoundingClientRect().right <= 797")
+        self.assert_touch_targets(page, "#card button,#classic-minimap,#topbar button")
         page.tap("#classic-minimap", position={"x": 55, "y": 106})
         page.wait_for_function("() => __bw.x.openbw_camera(1) + __bw.x.openbw_framebuffer_height() === __bw.x.openbw_map_h()*32")
         self.assert_full_menu_backdrop(page)
@@ -361,6 +376,57 @@ class BrowserUI(unittest.TestCase):
         page.tap("#settings-close")
         expect(screen).to_have_attribute("height", str(before[2]))
         self.assertEqual(page.evaluate(view), before)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_classic_touch_low(self):
+        page = self.open_page(844, 390, True, touchHud="classic", consoleHeight="low", textScale="130")
+        # Use the same corner and home-indicator geometry on WebKit and Chromium.
+        page.add_style_tag(content="""body.classic-touch #classic-console { padding: 0 47px 21px; }
+            body.classic-touch #topbar { --corner: 47px; }""")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        frame = page.locator("#classic-frame")
+        tiles = page.locator("#wires canvas")
+        view = "() => [__bw.x.openbw_camera(0), __bw.x.openbw_camera(1), __bw.x.openbw_framebuffer_height()]"
+        before = page.evaluate(view)
+        # Compare the upper edge of the actual painted frame, not just the reserved height.
+        top = """frame => {
+          const data = frame.getContext('2d').getImageData(350, 0, 1, frame.height).data;
+          for (let y=0; y<frame.height; y++) if (data[y*4+3]) return frame.height-y;
+          return 0;
+        }"""
+        height = frame.evaluate(top)
+        self.assertTrue(85 <= height <= 97)
+        page.evaluate(r"""() => {
+          const {x,memory}=__bw;
+          const bytes=new Uint8Array(memory.buffer,x.openbw_debug_units());
+          new TextDecoder().decode(bytes.subarray(0,bytes.indexOf(0))).trim().split('\n')
+            .map(row=>row.split('\t')).filter(r=>r[2]==='1' && ['Marine','SCV'].includes(r[1]))
+            .forEach(([id],i)=>x.openbw_debug_select(+id, i ? 1 : 0));
+        }""")
+        expect(tiles).to_have_count(10)
+        self.assertEqual(frame.evaluate(top), height)
+        self.assertEqual(page.evaluate(view), before)
+        self.assertTrue(tiles.evaluate_all("""tiles => tiles.every((tile,i) => {
+          const box=tile.getBoundingClientRect();
+          return box.width >= 44 && box.height === 32 && box.top === (i<6 ? 305 : 337) &&
+            box.left === tiles[i%6].getBoundingClientRect().left &&
+            document.elementFromPoint(box.left+box.width/2,box.top+16) === tile;
+        })"""))
+        target = tiles.last.get_attribute("data-id")
+        tiles.last.tap()
+        expect(tiles).to_have_count(1)
+        expect(tiles.first).to_have_attribute("data-id", target)
+        self.assertEqual(tiles.first.bounding_box()["height"], 56)
+        self.assertEqual(frame.evaluate(top), height)
+        self.assertEqual(page.evaluate(view), before)
+        self.assertTrue(page.locator("#card .card-heading").evaluate("""e =>
+          e.scrollHeight <= e.clientHeight && e.getBoundingClientRect().top >= 305"""))
+        self.assert_touch_targets(page, "#card button,#wires canvas,#classic-minimap,#topbar button")
+        page.set_viewport_size({"width": 844, "height": 320})
+        page.wait_for_function("document.querySelector('#classic-minimap').offsetHeight < 96")
+        self.assertLess(page.locator("#classic-minimap").bounding_box()["x"], 24)
 
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
     def test_classic_touch_selection_panel(self):
@@ -956,6 +1022,39 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator('#card [aria-label="Attack"]')).to_be_visible()
 
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_touch_command_press(self):
+        for hud in ("classic", "compact"):
+            with self.subTest(hud=hud):
+                page = self.open_page(844, 390, True, touchHud=hud)
+                page.tap("#campaign-start")
+                page.tap("#briefing-begin")
+                page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+                page.tap("#touch-tools")
+                page.tap("#quick-army")
+                attack = page.locator('#card [aria-label="Attack"]')
+                # Hold :active on the coarse-pointer layout instead of sampling after tap().
+                attack.hover()
+                page.mouse.down()
+                self.assertTrue(attack.evaluate("""e => e.matches(':active') &&
+                    getComputedStyle(e).boxShadow === 'none' &&
+                    getComputedStyle(e, '::before').boxShadow === 'none' &&
+                    getComputedStyle(e).outlineStyle === 'none'"""))
+                self.assertTrue(attack.evaluate("""e => {
+                  document.body.dataset.appearance = 'contrast';
+                  const s = getComputedStyle(e);
+                  const singleEdge = s.boxShadow !== 'none' &&
+                    (s.borderWidth === '0px' || s.borderColor === 'rgba(0, 0, 0, 0)');
+                  document.body.dataset.appearance = 'standard';
+                  return singleEdge;
+                }"""))
+                page.mouse.up()
+                page.tap('#card [aria-label="Cancel"]')
+                expect(attack).to_be_visible()
+                attack.tap()
+                expect(page.locator('#card [aria-label="Cancel"]')).to_be_visible()
+                page.close()
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
     def test_stable_touch_card(self):
         page = self.open_page(568, 320, True)
         page.tap("#campaign-start")
@@ -1438,6 +1537,120 @@ class BrowserUI(unittest.TestCase):
         page.click("#briefing-play")
         expect(page.locator("#briefing-portrait")).to_be_visible()
         expect(page.locator("#briefing-movie")).to_be_hidden()
+
+    def assert_results_fit(self, page):
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        self.assert_touch_targets(page, "#gameover button")
+        issues = page.evaluate("""() => {
+          const dialog = document.querySelector('#gameover'), style = getComputedStyle(dialog);
+          const card = dialog.querySelector('.go-card').getBoundingClientRect();
+          const errors = [];
+          if (card.top < parseFloat(style.paddingTop) - 1 || card.left < parseFloat(style.paddingLeft) - 1 ||
+              card.bottom > innerHeight - parseFloat(style.paddingBottom) + 1 ||
+              card.right > innerWidth - parseFloat(style.paddingRight) + 1) errors.push('unsafe area');
+          for (const el of document.querySelectorAll('#gameover,.go-card,.go-panels,.go-actions,#gameover button')) {
+            if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)
+              errors.push(el.id || el.className);
+          }
+          const next = document.querySelector('#go-next');
+          if (!next.hidden) {
+            const center = el => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+            for (const child of next.children)
+              if (Math.abs(center(child) - center(next)) > 1) errors.push('Next Mission alignment');
+          }
+          return errors;
+        }""")
+        self.assertEqual(issues, [], page.viewport_size)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_campaign_results(self):
+        page = self.open_page(844, 390, True, touchHud="classic")
+        page.emulate_media(reduced_motion="reduce")
+        cdp = page.context.new_cdp_session(page) if self.browser.browser_type.name == "chromium" else None
+        if cdp:
+            cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 47, "right": 47, "bottom": 21}})
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.evaluate("__bw.x.openbw_debug_outcome(1)")
+        expect(page.locator("#go-title")).to_have_text("Victory!")
+        expect(page.locator("#go-highlights strong")).to_have_count(6)
+        expect(page.locator("#go-next")).to_be_enabled()
+        expect(page.locator("#go-replay")).to_be_hidden()
+        for width, height in [(844, 390), (844, 285), (640, 360), (568, 320), (480, 260), (320, 568), (390, 844)]:
+            with self.subTest(width=width, height=height):
+                if cdp and width == 640:
+                    cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 0, "right": 0, "bottom": 0}})
+                page.set_viewport_size({"width": width, "height": height})
+                self.assert_results_fit(page)
+                actions = page.locator(".go-actions").bounding_box()
+                page.tap("#go-stats-tab")
+                expect(page.locator("#go-stats .me")).to_be_visible()
+                expect(page.locator("#go-highlights")).to_be_hidden()
+                self.assert_results_fit(page)
+                self.assertEqual(actions, page.locator(".go-actions").bounding_box())
+                page.tap("#go-summary-tab")
+        page.tap("#go-next")
+        page.wait_for_selector("#briefing-begin")
+        self.assertIn("mission=terran02", page.url)
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.evaluate("__bw.x.openbw_debug_outcome(2)")
+        expect(page.locator("#go-title")).to_have_text("Defeat")
+        expect(page.locator("#go-next")).to_be_hidden()
+        self.assert_results_fit(page)
+        page.tap("#go-retry")
+        page.wait_for_selector("#briefing-begin")
+        self.assertIn("mission=terran02", page.url)
+
+    def test_sandbox_results(self):
+        page = self.open_page()
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.evaluate("__bw.x.openbw_debug_outcome(2)")
+        expect(page.locator("#gameover")).to_be_visible()
+        expect(page.locator("#go-retry")).to_be_hidden()
+        page.focus("#go-summary-tab")
+        page.keyboard.press("ArrowRight")
+        expect(page.locator("#go-stats-tab")).to_be_focused()
+        expect(page.locator("#go-stats-tab")).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#go-table")).to_be_visible()
+        page.keyboard.press("Home")
+        expect(page.locator("#go-summary-tab")).to_be_focused()
+        expect(page.locator("#go-highlights")).to_be_visible()
+        self.assert_results_fit(page)
+        with page.expect_download() as download:
+            page.click("#go-replay")
+        self.assertTrue(download.value.suggested_filename.endswith(".rep"))
+        page.click("#go-close")
+        expect(page.locator("#gameover")).to_be_hidden()
+
+    def test_result_statistics_pages(self):
+        page = self.open_page(428, 304, True)
+        page.evaluate("""async () => {
+          const ui = await import('./campaign-presentation.js');
+          document.getElementById('go-title').textContent = 'Disconnected: ' + 'Long reason from the host. '.repeat(6);
+          document.getElementById('go-progress').textContent = 'Map: Weave v1';
+          const players = Array.from({length: 8}, (_, i) => [+(i === 2), i%3, i, 60, 8, 25000, 12345, 100+i, 3, 4]);
+          ui.presentResult(players, 3720, null, false);
+        }""")
+        page.tap("#go-stats-tab")
+        expect(page.locator("#go-more")).to_be_visible()
+        self.assert_results_fit(page)
+        scores = page.locator("#go-stats tbody tr:visible td:last-child")
+        seen = set()
+        for _ in range(8):
+            seen.update(scores.all_text_contents())
+            if len(seen) == 8:
+                break
+            page.tap("#go-more")
+        self.assertEqual(seen, {str(i) for i in range(100, 108)})
+        page.tap("#go-prev")
+        self.assertNotIn("107", scores.all_text_contents())
+        page.set_viewport_size({"width": 1366, "height": 768})
+        expect(page.locator("#go-pages")).to_be_hidden()
+        expect(scores).to_have_count(8)
+        self.assert_results_fit(page)
 
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
     def test_campaign_save(self):

@@ -639,7 +639,7 @@ function wireInput(canvas, x) {
     x.openbw_render(performance.now());
   };
   const key = (down) => (e) => {
-    if ($('overlay').style.display !== 'none' || !$('mission-briefing').hidden || $('gameover').classList.contains('show')) return;
+    if ($('overlay').style.display !== 'none' || !$('mission-briefing').hidden || $('gameover').open) return;
     let press = down;
     if (e.code === 'CapsLock') {
       const state = e.getModifierState('CapsLock');
@@ -834,6 +834,10 @@ function wireInput(canvas, x) {
   const layoutObserver = new ResizeObserver(invalidateLayout);
   for (const id of ['screen','card','wires','status','resources','topbar','mission-hud','mission-objectives','mission-countdown','mission-leaderboard','classic-console'])
     layoutObserver.observe($(id));
+  // Turning the phone between landscape orientations can swap the cutout
+  // side without resizing the viewport or changing its safe-area insets.
+  window.screen.orientation?.addEventListener('change', invalidateLayout);
+  window.addEventListener('orientationchange', invalidateLayout);
   interfaceOptions.subscribe(invalidateLayout);
   $('mission-objectives').addEventListener('toggle', invalidateLayout);
   wireInput.refreshLayout = () => {
@@ -1529,8 +1533,6 @@ async function boot(session) {
 
   // End-of-game score screen: outcome, per-player unit/building/resource/score totals from
   // the sim, and the save-replay button (a replay is only worth keeping once it's done).
-  const RACE_NAME = ['Zerg', 'Terran', 'Protoss'];
-  const PLAYER_COLORS = ['#f40404', '#0c48cc', '#2cb494', '#88409c', '#f88c14', '#703014', '#cce0d0', '#fcfc38'];
   let gameOverShown = false;
   const toMainMenu = () => location.replace(session.mission ? campaignMenuAddress(session.mission.id) : location.origin + location.pathname + '?campaign=0');
   if (!link && !session.mission && !session.mapFile?.startsWith('custom:')) {
@@ -1567,25 +1569,12 @@ async function boot(session) {
     const ptr = x.openbw_stats();
     const rows = (ptr ? readCString(ptr) : '').split('\n');
     const secs = Math.round((+(rows.shift() || '0\t0').split('\t')[1] || 0) / (session.mission ? 16 : 24));
-    const playerStats = rows.find(row => row.startsWith('1\t'))?.split('\t').map(Number);
-    campaignUI.presentResult(playerStats, secs, campaignDebug ? null : recordId, won);
-    let html = '<tr><th>Player</th><th>Units</th><th>Buildings</th><th>Minerals</th><th>Gas</th><th>Score</th></tr>';
-    for (const line of rows) {
-      if (!line) continue;
-      const [isMe, race, color, units, bldgs, min, gas, score] = line.split('\t').map(Number);
-      const sw = `<span class="swatch" style="background:${PLAYER_COLORS[color] || '#888'}"></span>`;
-      html += `<tr class="${isMe ? 'me' : ''}"><td>${sw}${RACE_NAME[race] || 'Player'}</td>` +
-              `<td>${units}</td><td>${bldgs}</td><td>${min}</td><td>${gas}</td><td>${score}</td></tr>`;
-    }
-    html += `<tr><td colspan="6" style="color:#64748b;text-align:center;padding-top:12px">` +
-            `Game length ${(secs/60)|0}:${String(secs%60).padStart(2,'0')}</td></tr>`;
-    $('go-stats').innerHTML = html;
+    const players = rows.filter(Boolean).map(line => line.split('\t').map(Number));
     const t = $('go-title');
     t.textContent = title;
     t.className = won === true ? 'win' : won === false ? 'lose' : '';
     gameMenu.close();
-    $('gameover').classList.add('show');
-    $('go-close').focus({preventScroll: true});
+    campaignUI.presentResult(players, secs, campaignDebug ? null : recordId, won);
     // The game's decided — you can't concede one you've already won or lost, so the
     // settings menu's "Resign" turns into "Back to main menu".
     resignArmed = false;
@@ -1593,7 +1582,7 @@ async function boot(session) {
     resignBtn.classList.replace('danger', 'backmenu');
   };
   $('go-replay').onclick = (e) => saveReplay(e.currentTarget);
-  $('go-close').onclick = () => { x.openbw_reveal_map(); $('gameover').classList.remove('show'); };
+  $('go-close').onclick = () => { x.openbw_reveal_map(); $('gameover').close(); };
   $('go-new').onclick = toMainMenu;
   $('go-new').textContent = session.mission ? 'Campaign Menu' : 'New game';
   $('go-replay').hidden = !!session.mission;
@@ -3763,7 +3752,7 @@ $('load-cancel').onclick = () => campaignDownload?.abort();
 $('mode-sandbox').onclick = () => selectGameMode(false);
 $('mode-campaign').onclick = () => selectGameMode(true);
 $('mode-multiplayer').onclick = () => { if (!$('mode-sandbox').disabled) selectGameMode(false, true); };
-$('play-modes').addEventListener('keydown', event => {
+function navigateTabs(event) {
   const tabs = [...event.currentTarget.querySelectorAll('button:enabled')];
   const index = tabs.indexOf(event.target);
   const next = { ArrowLeft: index + tabs.length - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
@@ -3772,7 +3761,9 @@ $('play-modes').addEventListener('keydown', event => {
   const tab = tabs[next % tabs.length];
   tab.click();
   tab.focus();
-});
+}
+$('play-modes').addEventListener('keydown', navigateTabs);
+$('go-tabs').addEventListener('keydown', navigateTabs);
 $('mission-select').onchange = loadSelectedMission;
 $('campaign-edition').onchange = loadSelectedMission;
 for (const choice of $('edition-switch').children) choice.onclick = () => {

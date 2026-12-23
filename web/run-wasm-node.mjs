@@ -240,22 +240,43 @@ if (process.argv[2] === '--test-interface') {
   for (const mirrored of [false, true]) {
     const prefs = {...resolveUIOptions(touchPrefs, true, 844, 390), mirrored};
     const normal = touchConsoleLayout(750, 390, prefs, 55, 109, 120, {bottom: 21, count: 1});
-    for (const [left, right] of [[47, 47], [47, 0], [0, 47]]) {
+    for (const [left, right, angle] of [[47, 47, 90], [47, 47, 270], [47, 47, -90], [47, 47, 0], [47, 0, 90], [0, 47, 90]]) {
       const width = 750 + left + right;
+      const commandGuard = mirrored ? (angle === 270 || angle === -90 ? 0 : left) : (left && angle === 90 ? 0 : right);
+      const insets = {left, right, bottom: 21, angle};
       for (let count = 1; count <= 12; ++count) {
-        const layout = touchConsoleLayout(width, 390, prefs, 55, 109, 120, {left, right, bottom: 21, count});
+        const layout = touchConsoleLayout(width, 390, prefs, 55, 109, 120, {...insets, count});
+        const commandEdge = mirrored ? layout.commands.x : width - layout.commands.x - layout.commands.width;
+        assert.equal(commandEdge, commandGuard + 7);
         for (const slot of ['minimap', 'commands', 'portrait']) {
-          assert.equal(layout[slot].x, normal[slot].x + left, `${slot} stays clear of the notch`);
           assert.equal(layout[slot].width, normal[slot].width);
           assert.equal(layout[slot].height, normal[slot].height);
         }
+        assert.ok(layout.info.width >= normal.info.width);
         assert.equal(layout.baseBridge, normal.baseBridge, 'Selection size does not resize the battlefield');
         assert.equal(layout.columns, Math.min(count, 6));
         assert.ok(layout.tile >= 44 && layout.info.bottom >= 21);
         assert.ok(layout.columns * layout.tile + layout.summary <= layout.info.width);
-        assert.ok(Math.ceil(count / layout.columns) * layout.tile <= layout.info.height);
+        assert.ok(Math.ceil(count / layout.columns) * layout.tileHeight <= layout.info.height);
+        const low = touchConsoleLayout(width, 390, {...prefs, consoleHeight: 'low'}, 55, 109, 120, {...insets, count});
+        assert.equal(low.bridge, 97, 'Low retains the original center height for every selection');
+        assert.equal(low.info.height, 64);
+        assert.equal(low.tileHeight, count > 6 ? 32 : 44);
+        assert.equal(low.columns, Math.min(count, 6));
+        assert.ok(Math.ceil(count / low.columns) * low.tileHeight <= low.info.height);
+        if (left && right && !commandGuard) assert.equal(low.info.width, 434);
       }
     }
+    const notch = {left: 47, right: 47, bottom: 21, angle: mirrored ? 270 : 90};
+    const largeMap = touchConsoleLayout(844, 390, {...prefs, minimap: 150}, 55, 164, 120, notch);
+    const mapEdge = mirrored ? 844 - largeMap.minimap.x - largeMap.map : largeMap.minimap.x;
+    assert.ok(mapEdge >= 47 && largeMap.map === 164, 'An enlarged map clears the cutout');
+    const short = touchConsoleLayout(844, 320, prefs, 48, 96, 120, notch);
+    assert.equal(short.mapInset, 0, 'Browser chrome does not displace the default minimap');
+    assert.equal(short.minimap.width, short.minimap.height);
+    const flat = touchConsoleLayout(568, 320, {...prefs, consoleHeight: 'low'}, 48, 96, 120, {count: 12});
+    assert.equal(flat.bridge, 81, 'Low retains its original height without a home indicator');
+    assert.equal(flat.info.height, 64);
   }
   const edgeCases = [[720, 0, 1], [1439, 0, 2], [1439, 450, 3], [1439, 899, 4],
     [720, 899, 5], [0, 899, 6], [0, 450, 7], [0, 0, 8], [720, 450, 0],

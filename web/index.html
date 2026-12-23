@@ -261,28 +261,6 @@
     padding: 0; border: none; border-radius: 0; background: transparent;
     color: #f1f5f9; font: 600 14px system-ui, sans-serif; outline: none; caret-color: #f1f5f9;
     text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 0 2px 4px #000; }
-  /* End-of-game score screen. */
-  #gameover { position: fixed; inset: 0; z-index: 12; display: none; place-items: center;
-    background: rgba(3,6,12,.82); backdrop-filter: blur(2px); }
-  #gameover.show { display: grid; }
-  #gameover .go-card { min-width: 420px; max-width: 92vw; padding: 22px 26px; border-radius: 14px;
-    background: #0b1220; border: 1px solid #1e293b; box-shadow: 0 24px 64px rgba(0,0,0,.6);
-    text-align: center; }
-  #go-title { margin: 0 0 14px; font-size: 30px; letter-spacing: .5px; }
-  #go-title.win { color: #4ade80; } #go-title.lose { color: #f87171; }
-  #go-stats { width: 100%; border-collapse: collapse; font: 14px system-ui, sans-serif; }
-  #go-stats th { color: #94a3b8; font-weight: 600; text-align: right; padding: 6px 10px;
-    border-bottom: 1px solid #1e293b; }
-  #go-stats th:first-child { text-align: left; }
-  #go-stats td { text-align: right; padding: 7px 10px; color: #e2e8f0; }
-  #go-stats td:first-child { text-align: left; font-weight: 600; }
-  #go-stats tr.me td:first-child::after { content: ' (you)'; color: #64748b; font-weight: 400; }
-  #go-stats .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
-    margin-right: 7px; vertical-align: middle; }
-  .go-actions { margin-top: 20px; display: flex; gap: 10px; justify-content: center; }
-  .go-actions button { font: inherit; padding: 9px 18px; }
-  .go-actions .go-ghost { background: #1e293b; color: #e2e8f0; }
-  .go-actions .go-ghost:hover { background: #334155; }
   #opt-debug button { width: 100%; margin-top: 6px; background: #334155; color: #e2e8f0; }
   /* Finger-sized hit targets on touch devices. Scoped to a coarse pointer so mouse/
      trackpad layouts are untouched. */
@@ -306,7 +284,7 @@
       display: flex; align-items: center; gap: 4px; }
     #slots { display: grid; grid-template-columns: 52px minmax(0, 1fr); width: 100%; }
     #controls select, #mp select, #mp input { min-width: 0; min-height: 44px; font-size: 16px; }
-    #controls button, #settings button, #settings select, .go-actions button { min-height: 44px; }
+    #controls button, #settings button, #settings select { min-height: 44px; }
     #spectate-row { min-height: 44px; }
     #topbar { top: var(--touch-top); left: calc(env(safe-area-inset-left) + 12px); }
     #resources { top: var(--touch-top); right: var(--touch-right); gap: 10px; }
@@ -412,13 +390,6 @@
     #touch-shortcuts button:disabled { opacity: .4; }
     #touch-shortcuts button.saved { border-color: #38bdf8; color: #7dd3fc; }
     body.touch-targeting #wires, body.touch-targeting #status { display: none; }
-    #gameover { padding: var(--touch-top) var(--touch-right) var(--touch-bottom) var(--touch-left);
-      box-sizing: border-box; }
-    #gameover .go-card { box-sizing: border-box; min-width: 0; width: min(640px, 100%);
-      max-width: 100%; max-height: 100%; padding: 16px; overflow-y: auto; }
-    #go-table { overflow-x: auto; max-width: 100%; }
-    .go-actions { flex-wrap: wrap; }
-    .go-actions button { flex: 1 1 auto; }
   }
   @media (pointer: coarse) and (max-width: 600px) {
     #map-row { grid-template-columns: 52px minmax(0, 1fr); }
@@ -537,9 +508,9 @@
   #campaign-save-controls button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
   #campaign-save-controls select { box-sizing: border-box; width: 100%; max-width: 100%; padding: 6px; background: #161d22; color: #dce5e9; border: 1px solid #56616a; border-radius: 4px; font: inherit; }
   #save-status { font-size: 11px; color: #adbdc5; margin-top: 8px; overflow-wrap: anywhere; }
-  #campaign-resume[hidden], #campaign-save-controls[hidden], #go-next[hidden], #load-fresh[hidden], #campaign-tutorial-choice[hidden], #campaign-tutorial-info[hidden] { display: none !important; }
+  #campaign-resume[hidden], #campaign-save-controls[hidden], #load-fresh[hidden], #campaign-tutorial-choice[hidden], #campaign-tutorial-info[hidden] { display: none !important; }
   #load-actions { display: flex; gap: 8px; justify-content: center; margin: 16px 0; flex-wrap: wrap; }
-  #mission-briefing[hidden], #mission-hud[hidden], #mission-caption[hidden], #go-retry[hidden], #go-replay[hidden], #briefing-skip-tutorial[hidden], #load-actions button[hidden] { display: none !important; }
+  #mission-briefing[hidden], #mission-hud[hidden], #mission-caption[hidden], #briefing-skip-tutorial[hidden], #load-actions button[hidden] { display: none !important; }
   body { --dialogue-scale: calc(.85 * var(--ui-scale, 1)); }
   #mission-briefing, #mission-caption { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   #mission-briefing { position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column; overflow: auto;
@@ -594,7 +565,6 @@
   #mission-caption-text { white-space: pre-line; overflow-wrap: break-word; word-break: normal;
     font-size: clamp(11px, calc(14px * var(--dialogue-scale)), 22px); line-height: 1.4;
     max-width: 100%; max-height: calc(24svh * var(--dialogue-scale)); overflow-x: hidden; overflow-y: auto; }
-  #go-progress { font-size: 13px; color: #b6d8c8; margin: 12px 0; overflow-wrap: anywhere; }
   #settings-context { margin: 0 6px 8px; color: #b6d8c8; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
   @media (max-height: 500px) {
     #mission-briefing { padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
@@ -1157,21 +1127,38 @@
 <input id="chatinput" type="text" maxlength="80" autocomplete="off" spellcheck="false" style="display:none">
 <div id="paused"><span>Paused</span></div>
 <button id="dropbtn">Drop opponent</button>
-<div id="gameover">
+<dialog id="gameover" aria-labelledby="go-title" aria-describedby="go-progress">
   <div class="go-card">
-    <h1 id="go-title">Game over</h1>
-    <div id="go-progress" role="status"></div>
-    <div id="go-highlights"></div>
-    <details id="go-table"><summary>Statistics</summary><table id="go-stats"></table></details>
+    <header class="go-heading">
+      <div>
+        <h1 id="go-title">Game over</h1>
+        <div id="go-progress" role="status"></div>
+      </div>
+      <div id="go-tabs" role="tablist" aria-label="Results">
+        <button id="go-summary-tab" type="button" role="tab" aria-controls="go-highlights" aria-selected="true">Summary</button>
+        <button id="go-stats-tab" type="button" role="tab" aria-controls="go-table" aria-selected="false" tabindex="-1">Statistics</button>
+      </div>
+    </header>
+    <div class="go-panels">
+      <div id="go-highlights" role="tabpanel" aria-labelledby="go-summary-tab" tabindex="0"></div>
+      <div id="go-table" role="tabpanel" aria-labelledby="go-stats-tab" tabindex="0" hidden>
+        <table id="go-stats" aria-label="Player statistics"></table>
+        <div id="go-pages" hidden>
+          <button id="go-prev" type="button" aria-label="Previous players"><i data-lucide="chevron-left"></i></button>
+          <span id="go-page" aria-live="polite"></span>
+          <button id="go-more" type="button" aria-label="More players"><i data-lucide="chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
     <div class="go-actions">
+      <button id="go-next" hidden><span>Next Mission</span><i data-lucide="arrow-right"></i></button>
       <button id="go-replay">Save replay (.rep)</button>
       <button id="go-retry" hidden>Retry Mission</button>
-      <button id="go-next" hidden><i data-lucide="arrow-right"></i>Next Mission</button>
-      <button id="go-close" class="go-ghost">Look at map</button>
-      <button id="go-new" class="go-ghost">New game</button>
+      <button id="go-close">Look at map</button>
+      <button id="go-new">New game</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <div id="overlay"><div class="card">
   <header id="start-header">

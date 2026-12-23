@@ -3,25 +3,41 @@ const gap = 4, minTrim = 20, minCell = 44;
 const gridSize = (count, cell) => count * cell + (count - 1) * gap;
 
 export function touchConsoleLayout(width, height, options, size, requestedMap, headroom,
-  {left: insetLeft = 0, right: insetRight = 0, bottom: bottomInset = 0, count = 0} = {}) {
+  {left: insetLeft = 0, right: insetRight = 0, bottom: bottomInset = 0, angle = 0, count = 0} = {}) {
   const reflected = options.mirrored;
-  const mapInset = reflected ? insetRight : insetLeft;
-  const commandInset = reflected ? insetLeft : insetRight;
-  const usable = width - mapInset - commandInset;
+  // Safari reports the same inset at both ends. Only the end that was the
+  // top of the phone can have a notch; keep both guarded if rotation is unknown.
+  const symmetric = insetLeft === insetRight;
+  const leftGuard = symmetric && (angle === 270 || angle === -90) ? 0 : insetLeft;
+  const rightGuard = symmetric && angle === 90 ? 0 : insetRight;
+  const mapSide = reflected ? insetRight : insetLeft;
+  const mapGuard = reflected ? rightGuard : leftGuard;
+  const commandGuard = reflected ? leftGuard : rightGuard;
+  const low = options.consoleHeight === 'low';
   const extra = {low: -8, balanced: 0, large: 10}[options.consoleHeight];
   const room = Math.max(0, height - headroom);
   const rows = room >= gridSize(3, minCell) + minTrim ? 3 : 2;
-  const map = Math.max(48, Math.min(requestedMap, Math.floor(usable * .25), room - 18));
+  const mapBottom = Math.max(5, Math.ceil(mapSide * .23));
+  // Keep the default map in the lower corner when browser chrome reduces
+  // the viewport. An explicitly enlarged map can extend alongside the notch.
+  const cornerRoom = Math.max(48, Math.floor(height * .31) - mapBottom);
+  const mapLimit = mapGuard && options.minimap <= 100 ? cornerRoom : requestedMap;
+  const map = Math.max(48, Math.min(requestedMap, mapLimit, Math.floor((width - mapGuard - commandGuard) * .25),
+    room - mapBottom - 13));
+  const mapInset = map > cornerRoom ? mapGuard : 0;
+  const mapEdge = mapInset ? 6 : Math.max(6, Math.ceil(mapSide * .4));
+  const left = mapInset + mapEdge + map + 10;
+  const minInfo = low ? 150 : 78;
+  const commandRoom = width - left - commandGuard - 16 - 24 - minInfo;
   const cell = Math.max(minCell, Math.min(size + extra, Math.floor((room - minTrim - gap * (rows - 1)) / rows),
-    Math.floor((usable - map - 142) / 3)));
+    Math.floor((commandRoom - 2 * gap) / 3)));
   const commands = {width: gridSize(3, cell), height: gridSize(rows, cell)};
   const trim = Math.max(minTrim, Math.min(32, room - commands.height));
-  const left = mapInset + map + 16, right = commandInset + commands.width + 16;
+  const right = commandGuard + commands.width + 16;
   const space = width - left - right;
-  // The dark interior of all three frames starts below source row 391.
-  const infoBottom = Math.max(6, bottomInset);
-  const infoTrim = 392 - 366;
-  const baseBridge = Math.max(infoBottom + infoTrim + 50,
+  const infoBottom = Math.max(low ? 5 : 6, bottomInset);
+  const infoTrim = low ? 12 : 26;
+  const baseBridge = Math.max(infoBottom + infoTrim + (low ? 64 : 50),
     Math.min(118, Math.round(86 + extra + (size - 48) * .5)));
   let portraitWidth = options.touchPortrait !== 'hidden' && space >= 180
     ? Math.min(92, Math.round(baseBridge * .86), space - 124) : 0;
@@ -38,20 +54,23 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
   const tileRows = count > columns ? 2 : 1;
   const tile = Math.max(minCell, Math.min(Math.round(minCell * Number(options.selectionScale) / 100),
     Math.floor(infoWidth / columns), Math.floor((room - infoTrim - infoBottom) / tileRows)));
+  // Low keeps its original silhouette. Two rows can use the native 32px
+  // wireframes, with the full column width still available for taps.
+  const tileHeight = low ? Math.min(tile, Math.floor((baseBridge - infoTrim - infoBottom) / tileRows)) : tile;
   const summary = infoWidth - columns * tile;
   // Extra rows overlay the battlefield. Changing selection must not move the camera.
   const singleHeight = infoWidth < 150 ? 88 : 64;
-  const infoHeight = count === 1 ? singleHeight : tileRows * tile;
-  const bridge = Math.max(baseBridge, infoBottom + infoTrim + infoHeight);
+  const infoHeight = count === 1 ? singleHeight : tileRows * tileHeight;
+  const bridge = low ? baseBridge : Math.max(baseBridge, infoBottom + infoTrim + infoHeight);
   const place = (x, w) => reflected ? width - x - w : x;
   return {
-    width, height: Math.max(map + 18, bridge, commands.height + trim),
+    width, height: Math.max(map + mapBottom + 13, bridge, commands.height + trim),
     map, cell, rows, trim, bridge, baseBridge, left, right, portraitWidth, reflected,
-    mapInset, commandInset, infoTrim, tile, columns,
+    mapInset, commandGuard, infoTrim, tile, tileHeight, columns,
     summary: summary >= 48 ? Math.min(summary, 96) : 0,
     visibleGrid: columns > capacity ? capacity * tile : infoWidth,
-    minimap: {x: place(mapInset + 6, map), width: map, height: map},
-    commands: {...commands, x: place(width - commandInset - 7 - commands.width, commands.width)},
+    minimap: {x: place(mapInset + mapEdge, map), bottom: mapBottom, width: map, height: map},
+    commands: {...commands, x: place(width - commandGuard - 7 - commands.width, commands.width)},
     info: {x: place(left + 12, infoWidth), width: infoWidth,
       bottom: infoBottom, height: bridge - infoTrim - infoBottom},
     portrait: {x: place(width - right - portraitWidth + 6, portraitWidth - 12),
@@ -63,7 +82,7 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
 // outer panels, portrait bezel and the transparent upper edge of the center.
 export function drawTouchConsole(ctx, source, layout) {
   const {width, height, left, right, portraitWidth, bridge, commands, map, reflected, trim,
-    baseBridge, mapInset, commandInset, infoTrim} = layout;
+    baseBridge, mapInset, commandGuard, infoTrim} = layout;
   ctx.imageSmoothingEnabled = false;
   ctx.save();
   if (reflected) { ctx.translate(width, 0); ctx.scale(-1, 1); }
@@ -75,40 +94,29 @@ export function drawTouchConsole(ctx, source, layout) {
     }
   };
   const centerEnd = width - right - portraitWidth;
-  const end = width - commandInset;
-  // Mirror narrow strips of the race's side rail under the cutouts, rather
-  // than stretching the controls or scaling a single rail to the notch width.
-  const rail = (start, span, h) => {
-    if (!span) return;
-    const pieces = Math.max(1, Math.round(span / 14));
-    ctx.save();
-    ctx.translate(start, 0);
-    for (let i = 0; i < pieces; ++i) {
-      const step = Math.round((i + 1) * span / pieces) - Math.round(i * span / pieces);
-      ctx.save();
-      if (i % 2) { ctx.translate(step, 0); ctx.scale(-1, 1); }
-      slice(134, 329, 14, 0, step, h);
-      ctx.restore();
-      ctx.translate(step, 0);
-    }
-    ctx.restore();
-    ctx.fillStyle = '#03071170';
-    ctx.fillRect(start, height - h, span, h);
-  };
-  rail(0, mapInset, map + 18);
-  rail(end, commandInset, commands.height + trim);
-  slice(0, 329, 148, mapInset, left, map + 18);
+  const end = width - commandGuard;
+  slice(0, 329, 148, mapInset, left, map + layout.minimap.bottom + 13);
   if (source.width) {
-    // Keep the top lip at native height and stretch only the dark interior.
+    // Extend the same center seam as desktop. Preserve the details on either
+    // side and scale the lip separately from the dark interior at row 392.
+    const scale = Math.min(1, (centerEnd - left - 1) / 255);
+    const start = left + Math.floor(172 * scale), stop = centerEnd - Math.floor(83 * scale);
     for (const [x, w, dx, dw] of [
-      [148, 42, left, 26],
-      [190, 178, left + 26, centerEnd - left - 52],
-      [368, 36, centerEnd - 26, 26],
+      [148, 172, left, start - left],
+      [320, 1, start, stop - start],
+      [321, 83, stop, centerEnd - stop],
+      [320, 1, 0, mapInset],
+      [320, 1, end, commandGuard],
     ]) {
-      ctx.drawImage(source, x, 366, w, infoTrim, dx, height - bridge, dw, infoTrim);
+      if (!dw) continue;
+      ctx.drawImage(source, x, 366, w, 26, dx, height - bridge, dw, infoTrim);
       ctx.drawImage(source, x, 392, w, 88, dx, height - bridge + infoTrim, dw, bridge - infoTrim);
     }
-  } else slice(148, 366, 256, left, centerEnd, bridge);
+  } else {
+    slice(148, 366, 256, left, centerEnd, bridge);
+    if (mapInset) slice(320, 366, 1, 0, mapInset, bridge);
+    if (commandGuard) slice(320, 366, 1, end, width, bridge);
+  }
   if (portraitWidth) slice(404, 369, 88, centerEnd, width - right, baseBridge);
   if (source.width) {
     // The frame has three 46x40 sockets per row. Scale the sockets to the
@@ -144,7 +152,8 @@ export function createTouchConsole(root, art, source, clip, options) {
     if (!width) return;
     const style = getComputedStyle(root);
     const insets = {left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight),
-      bottom: parseFloat(style.paddingBottom), count: $('wires').childElementCount};
+      bottom: parseFloat(style.paddingBottom), count: $('wires').childElementCount,
+      angle: screen.orientation?.angle || window.orientation};
     const toolbar = $('topbar').getBoundingClientRect(), resources = $('resources').getBoundingClientRect();
     const timer = $('mission-countdown').getBoundingClientRect();
     const top = Math.ceil(Math.max(toolbar.bottom, resources.bottom, timer.bottom) + 8);
@@ -173,11 +182,14 @@ export function createTouchConsole(root, art, source, clip, options) {
     set('height', layout.height);
     set('cell', layout.cell);
     set('map', layout.map);
+    set('map-bottom', layout.minimap.bottom);
     set('info-bottom', layout.info.bottom);
     set('tile', layout.tile);
+    set('tile-height', layout.tileHeight);
     set('summary', layout.summary);
     set('grid-width', layout.visibleGrid);
     root.classList.toggle('has-group-summary', layout.summary > 0);
+    root.classList.toggle('low-console', prefs.consoleHeight === 'low');
     root.classList.toggle('has-queue-title', layout.info.width >= 210);
     root.style.setProperty('--ct-columns', layout.columns);
     for (const [slot, box] of Object.entries({map:layout.minimap, info:layout.info,
