@@ -4,14 +4,18 @@ const gridSize = (count, cell) => count * cell + (count - 1) * gap;
 export const classicMapSlot = {x: 6, y: 348, size: 128};
 
 export function touchConsoleLayout(width, height, options, size, requestedMap, headroom,
-  {left: insetLeft = 0, right: insetRight = 0, bottom: bottomInset = 0, angle = 0, count = 0} = {}) {
+  {left: insetLeft = 0, right: insetRight = 0, bottom: bottomInset = 0, angle = 0, count = 0,
+    coveredLeft = 0, coveredRight = 0} = {}) {
   const reflected = options.mirrored;
   // Safari reports the same inset at both ends. Only the end that was the
   // top of the phone can have a notch; keep both guarded if rotation is unknown.
   const symmetric = insetLeft === insetRight;
-  const leftGuard = symmetric && (angle === 270 || angle === -90) ? 0 : insetLeft;
-  const rightGuard = symmetric && angle === 90 ? 0 : insetRight;
-  const mapSide = reflected ? insetRight : insetLeft;
+  // Identify the side before subtracting any space already outside the HUD.
+  const remainingLeft = Math.max(0, insetLeft - coveredLeft);
+  const remainingRight = Math.max(0, insetRight - coveredRight);
+  const leftGuard = symmetric && (angle === 270 || angle === -90) ? 0 : remainingLeft;
+  const rightGuard = symmetric && angle === 90 ? 0 : remainingRight;
+  const mapSide = reflected ? remainingRight : remainingLeft;
   const mapGuard = reflected ? rightGuard : leftGuard;
   const commandGuard = reflected ? leftGuard : rightGuard;
   const low = options.consoleHeight === 'low';
@@ -20,7 +24,7 @@ export function touchConsoleLayout(width, height, options, size, requestedMap, h
   const rows = room >= gridSize(3, minCell) + minTrim ? 3 : 2;
   const mapBottom = Math.max(5, Math.ceil(mapSide * .23));
   // Map scale changes the center bar width, never the outer anchor.
-  const mapInset = options.minimapInset === 'on' ? mapGuard : 0;
+  const mapInset = options.gameInset === 'on' ? mapGuard : 0;
   const mapEdge = mapInset ? mapInset + 6 : Math.max(6, Math.ceil(mapSide * .4));
   const cornerRoom = Math.max(48, Math.floor(height * .31) - mapBottom);
   const mapLimit = mapGuard && options.minimap <= 100 ? cornerRoom : requestedMap;
@@ -165,11 +169,14 @@ export function createTouchConsole(root, art, source, clip, options) {
     const style = getComputedStyle(root);
     const insets = {left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight),
       bottom: parseFloat(style.paddingBottom), count: $('wires').childElementCount,
+      coveredLeft: bounds.left + parseFloat(style.getPropertyValue('--outside-left') || '0'),
+      coveredRight: innerWidth - bounds.right + parseFloat(style.getPropertyValue('--outside-right') || '0'),
       angle: screen.orientation?.angle || window.orientation};
     const toolbar = $('topbar').getBoundingClientRect(), resources = $('resources').getBoundingClientRect();
     const timer = $('mission-countdown').getBoundingClientRect();
     const top = Math.ceil(Math.max(toolbar.bottom, resources.bottom, timer.bottom) + 8);
-    const panelTop = Math.ceil(Math.max(resources.bottom, timer.bottom, toolbar.right + 4 > bounds.right - insets.right - 270 ? toolbar.bottom : 0) + 8);
+    const panelTop = Math.ceil(Math.max(resources.bottom, timer.bottom,
+      toolbar.right + 4 > bounds.right - Math.max(0, insets.right - insets.coveredRight) - 270 ? toolbar.bottom : 0) + 8);
     const summary = prefs.objectiveButton === 'right' ? 46 : 2;
     const board = $('mission-leaderboard');
     const boardHeight = board.hidden ? 0 : board.offsetHeight + 6;

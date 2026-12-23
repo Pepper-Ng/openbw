@@ -267,18 +267,22 @@
   @media (pointer: coarse) {
     body {
       --view-top: 0px; --view-right: 0px; --view-bottom: 0px; --view-left: 0px;
+      --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px); --safe-right: env(safe-area-inset-right, 0px);
+      --edge-left: calc(var(--safe-left) - var(--outside-left, 0px));
+      --edge-right: calc(var(--safe-right) - var(--outside-right, 0px));
       --page-height: max(100dvh, var(--paint-height, 0px));
-      --touch-top: max(calc(var(--view-top) + 8px), env(safe-area-inset-top));
-      --touch-right: max(calc(var(--view-right) + 8px), env(safe-area-inset-right));
-      --touch-bottom: max(calc(var(--view-bottom) + 8px), env(safe-area-inset-bottom));
-      --touch-left: max(calc(var(--view-left) + 8px), env(safe-area-inset-left));
+      --touch-top: max(calc(var(--view-top) + 8px), var(--safe-top));
+      --touch-right: max(calc(var(--view-right) + 8px), var(--edge-right));
+      --touch-bottom: max(calc(var(--view-bottom) + 8px), var(--safe-bottom));
+      --touch-left: max(calc(var(--view-left) + 8px), var(--edge-left));
       --command-columns: 2;
       --command-width: calc(var(--command-columns) * var(--action-size, 64px) + (var(--command-columns) - 1) * 4px + 4px);
     }
     #wrap, #overlay { min-width: var(--paint-width, 0px); height: var(--page-height); }
     #wrap::before { content: ''; position: absolute; pointer-events: none;
-      padding: 0 max(var(--view-right),env(safe-area-inset-right)) max(var(--view-bottom),env(safe-area-inset-bottom))
-        max(var(--view-left),env(safe-area-inset-left)); }
+      padding: 0 max(var(--view-right),var(--edge-right)) max(var(--view-bottom),var(--safe-bottom))
+        max(var(--view-left),var(--edge-left)); }
     #screen { width: 100%; height: 100%; }
     #overlay { padding: max(16px,var(--touch-top)) var(--touch-right) var(--touch-bottom) var(--touch-left); }
     #overlay .card { box-sizing: border-box; width: min(100%, 560px); padding: 0 12px; }
@@ -1521,11 +1525,14 @@
           <div class="touch-options" id="touch-hud-options">
             <label>Landscape HUD<select data-preference="touchHud"><option value="compact">Compact</option><option value="classic">Classic Touch</option></select></label>
             <p id="touch-console-hint"></p>
+            <h4 class="preference-heading">Landscape notch</h4>
+            <label>In-game HUD<select data-preference="gameInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
+            <label>Menus<select data-preference="menuInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
+            <p>Screen edge uses the full width. Command buttons always stay clear of the notch.</p>
             <div id="touch-console-options" hidden>
               <label>Command buttons<select data-preference="consoleButtons"><option value="icons">Classic icons</option><option value="actions">Actions labels</option></select></label>
               <label>Unit portraits<select data-preference="touchPortrait"><option value="hidden">Hidden</option><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars</option></select></label>
               <label>Console height<select data-preference="consoleHeight"><option value="low">Low</option><option value="balanced">Balanced</option><option value="large">Large</option></select></label>
-              <label>Minimap position<select data-preference="minimapInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
               <label>Show console<select data-preference="consoleVisibility"><option value="always">Always</option><option value="selected">With selection</option></select></label>
               <p>Classic Touch uses the full 3×3 card and separate building grids. Hold an icon for its name and cost. Text-only mode takes priority.</p>
             </div>

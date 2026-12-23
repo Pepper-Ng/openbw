@@ -93,7 +93,9 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 
 Touch screens use a dedicated HUD. The menu background and battlefield fill the browser viewport. Controls adjust to the visible area when you rotate the device or the browser bars change size. Tap the gear at the top right of the main menu to open Options.
 
-On landscape phones, the main menu uses the full visible width with equal side margins. The mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
+Choose **Options > HUD > Landscape notch** to set **Menus** and **In-game HUD** independently. Menus default to **Clear notch**. Gameplay defaults to **Screen edge** and uses your previous Classic Touch minimap preference if you saved one. The battlefield fills the space the browser provides. Command buttons stay clear of the cutout in both modes.
+
+In landscape, the mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
 
 - Tap a friendly unit to select it. With a unit selected, tap ground, resources, or enemies for a contextual order.
 - **Options > HUD > UI size** adjusts the top-left toolbar as well as gameplay buttons. At 100% the toolbar buttons look 33 pixels wide but keep a 44-pixel tap area.
@@ -173,7 +175,7 @@ On a touchscreen, choose **Options > HUD > Landscape HUD > Classic Touch** and s
 
 - Classic Touch uses the full 3×3 command card and separate Basic and Advanced building grids. All available commands fit on one page for up to nine actions. Very short screens use two rows when three 44-pixel rows cannot fit. Overflow pages keep Cancel accessible. Compact retains your custom layouts and More menu.
 - **Classic icons** places the command icons directly in the console frame. The current order uses a bright, pale icon instead of a permanent outline. High contrast and accessible colors retain stronger cues. Hold an icon for its name, requirements and cost. Choose **Actions labels** to use your usual label settings.
-- **Minimap position** defaults to **Screen edge**. Enlarging the map uses space from the center bar. Choose **Clear notch** to move the map inward on the cutout side. This only reserves space when the browser reports a side inset.
+- **In-game HUD** controls the minimap and top controls in landscape. Enlarging the map uses space from the center bar. Choose **Clear notch** to move the map inward on the cutout side. The setting only reserves space when the browser reports an inset.
 - Single units show their wireframe beside their stats. Groups use up to two rows of six. The portrait yields space when necessary. Swipe across the group on especially narrow screens to reach remaining tiles. Selection and production controls stay above the home indicator.
 - Select one unit to see applicable armor, shield and weapon upgrades. The number on an icon is the upgrade level. Adjacent numbers show current armor or weapon damage; `8×2` means two hits of eight damage before defenses. Tap the unit heading for full labels, kills and available ammunition, including on Compact. Double-tap to center the camera.
 - Choose **Low** to keep the center bar at a fixed height. Unit icons shrink to fit both rows. **Balanced** and **Large** allow the bar to grow for larger tiles.

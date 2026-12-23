@@ -20,28 +20,48 @@ export function renderIcons(root) {
   for (const icon of root.querySelectorAll('i[data-lucide]')) setIcon(icon.parentElement, icon.dataset.lucide);
 }
 
+// A landscape browser may already exclude one or both safe-area strips
+// from the page. Only count an exact match; a smaller window alone is not
+// evidence that the browser has cleared a cutout.
+export function browserGutters(displayWidth, layoutWidth, left, right, angle) {
+  const missing = displayWidth - layoutWidth;
+  const matches = size => size > 0 && Math.abs(missing - size) <= 1;
+  if (matches(left + right)) return [left, right];
+  if (matches(left) && angle === 90) return [left, 0];
+  if (matches(right) && (angle === 270 || angle === -90)) return [0, right];
+  return [0, 0];
+}
+
 // Browser chrome can change the visible rectangle without resizing the layout
 // viewport. Paint to the larger extent, but keep controls in the visible part.
 export function observeTouchViewport(refresh) {
   const touch = matchMedia('(pointer: coarse)');
   const viewport = window.visualViewport;
-  let pending = false, last = '';
+  let pending = false, last = '', timer;
   function sync() {
     pending = false;
     if (!touch.matches && !last) return;
     // Leave pinch zoom and panning to the browser.
     if (touch.matches && viewport && (Math.abs(viewport.scale - 1) > .01 || !viewport.width || !viewport.height)) return;
     const visible = touch.matches && viewport;
-    const left = visible ? Math.max(0, Math.round(visible.offsetLeft)) : 0;
-    const top = visible ? Math.max(0, Math.round(visible.offsetTop)) : 0;
-    const right = visible ? left + Math.round(visible.width) : innerWidth;
-    const bottom = visible ? top + Math.round(visible.height) : innerHeight;
+    const width = visible ? Math.round(visible.width) : innerWidth;
+    const height = visible ? Math.round(visible.height) : innerHeight;
+    // A stale scroll offset cannot hide an edge when the full axis is visible.
+    const left = visible ? Math.max(0, Math.min(innerWidth - width, Math.round(visible.offsetLeft))) : 0;
+    const top = visible ? Math.max(0, Math.min(innerHeight - height, Math.round(visible.offsetTop))) : 0;
+    const style = getComputedStyle(document.body);
+    const safe = ['left', 'right', 'top', 'bottom'].map(side => parseFloat(style.getPropertyValue(`--safe-${side}`)));
+    const angle = screen.orientation?.angle || window.orientation;
+    const [outsideLeft, outsideRight] = touch.matches && innerWidth > innerHeight
+      ? browserGutters(Math.max(screen.width, screen.height), Math.max(innerWidth, width), safe[0], safe[1], angle)
+      : [0, 0];
     const edges = {
+      'outside-left': outsideLeft, 'outside-right': outsideRight,
       'view-left': left, 'view-top': top,
-      'view-right': Math.max(0, innerWidth - right), 'view-bottom': Math.max(0, innerHeight - bottom),
-      'paint-width': right > innerWidth ? right : 0, 'paint-height': bottom > innerHeight ? bottom : 0,
+      'view-right': Math.max(0, innerWidth - width - left), 'view-bottom': Math.max(0, innerHeight - height - top),
+      'paint-width': width > innerWidth ? width : 0, 'paint-height': height > innerHeight ? height : 0,
     };
-    const key = touch.matches ? [innerWidth, innerHeight, ...Object.values(edges)].join(':') : '';
+    const key = touch.matches ? [innerWidth, innerHeight, angle, ...safe, ...Object.values(edges)].join(':') : '';
     if (key === last) return;
     last = key;
     for (const [name, value] of Object.entries(edges)) {
@@ -55,18 +75,32 @@ export function observeTouchViewport(refresh) {
     pending = true;
     requestAnimationFrame(sync);
   }
-  function restore() {
-    if (touch.matches) last = '';
+  // Some mobile browsers finalize their insets after the last resize event.
+  // Sample for 1.2 s, restarting the bounded sequence on a new transition.
+  function settle() {
+    clearTimeout(timer);
+    if (document.hidden) return;
     schedule();
+    if (!touch.matches) return;
+    function check(delay) {
+      timer = setTimeout(() => {
+        schedule();
+        if (delay < 640) check(delay * 2);
+      }, delay);
+    }
+    check(80);
   }
-  touch.addEventListener('change', restore);
-  window.addEventListener('pageshow', restore);
-  window.addEventListener('resize', schedule);
-  window.addEventListener('orientationchange', restore);
-  window.screen.orientation?.addEventListener('change', restore);
-  viewport?.addEventListener('resize', schedule);
-  viewport?.addEventListener('scroll', schedule);
+  touch.addEventListener('change', settle);
+  window.addEventListener('pageshow', settle);
+  window.addEventListener('pagehide', () => clearTimeout(timer));
+  document.addEventListener('visibilitychange', settle);
+  window.addEventListener('resize', settle);
+  window.addEventListener('orientationchange', settle);
+  window.screen.orientation?.addEventListener('change', settle);
+  viewport?.addEventListener('resize', settle);
+  viewport?.addEventListener('scroll', settle);
   sync();
+  return settle;
 }
 
 export function createMouseCapture(canvas, checkbox, fullscreen, blocked) {

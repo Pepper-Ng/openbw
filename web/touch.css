@@ -111,16 +111,31 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
   --tool-inset: calc((var(--tool) - var(--tool-face)) / 2);
   --icon: clamp(16px, calc(17px * var(--ui-scale, 1)), 22px);
   top: max(env(safe-area-inset-top), calc(var(--touch-top) - var(--tool-inset)));
-  left: max(env(safe-area-inset-left), calc(var(--touch-left) - var(--tool-inset)));
+  left: max(var(--edge-left), calc(var(--touch-left) - var(--tool-inset)));
   /* Tighten the visible gap without overlapping the 44px hit boxes. */
   gap: max(0px, calc((var(--tool-face) - 36px) / 3));
   flex-wrap: wrap; max-width: calc(var(--usable-width) - 110px);
 }
 #resources { right: var(--touch-right); top: var(--touch-top); }
 @media (orientation: landscape) {
-  #resources {
-    right: max(calc(var(--view-right) + 8px), calc(env(safe-area-inset-right) * .4));
-    top: max(var(--touch-top), calc(env(safe-area-inset-right) * .23));
+  body[data-game-inset="off"] #topbar {
+    /* Align the button faces with the rounded corner rather than the notch. */
+    --corner: var(--edge-left);
+    left: max(var(--view-left), calc(max(var(--view-left) + 8px, var(--corner) * .4) - var(--tool-inset)));
+    top: max(var(--safe-top), var(--view-top), calc(max(var(--view-top) + 8px, var(--corner) * .23) - var(--tool-inset)));
+  }
+  body[data-game-inset="off"] #resources {
+    right: max(calc(var(--view-right) + 8px), calc(var(--edge-right) * .4));
+    top: max(var(--touch-top), calc(var(--edge-right) * .23));
+  }
+  body[data-game-inset="off"][data-hand="right"] #wrap::before { padding-left: max(var(--view-left), calc(var(--edge-left) * .4)); }
+  body[data-game-inset="off"][data-hand="left"] #wrap::before { padding-right: max(var(--view-right), calc(var(--edge-right) * .4)); }
+  body[data-menu-inset="off"] :is(#overlay, #interface-options, #settings, #mission-briefing, #gameover) {
+    --edge-left: 0px;
+    --edge-right: 0px;
+    --touch-left: calc(var(--view-left) + 8px);
+    --touch-right: calc(var(--view-right) + 8px);
+    --usable-width: calc(max(100dvw,var(--paint-width,0px)) - var(--touch-left) - var(--touch-right));
   }
 }
 body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width,136px) / 2 - var(--touch-left) - 4px); }
@@ -333,13 +348,9 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
     --menu-row-height: 50px;
     --brand-width: 114px;
   }
-  /* Browser bars reduce the visible width. A side cutout only affects part
-     of the edge, so protect labels rather than narrowing the whole menu. */
   #overlay.menu-mode:has(#controls[style*="block"]) {
-    --menu-left: calc(var(--view-left) + 12px);
-    --menu-right: calc(var(--view-right) + 12px);
-    --label-inset: max(0px, calc(var(--touch-left) - var(--menu-left)));
-    padding-inline: var(--menu-left) var(--menu-right);
+    --label-inset: max(0px, calc(var(--safe-left) - var(--outside-left,0px) - var(--touch-left) - 4px));
+    padding-inline: calc(var(--touch-left) + 4px) calc(var(--touch-right) + 4px);
     background-image: radial-gradient(ellipse 50% 110% at top, #1c4057aa, transparent);
   }
   #overlay.menu-mode:has(#controls[style*="block"]) .card { padding-inline: 0; max-width: none; }
@@ -614,12 +625,6 @@ body .desktop-brand, #campaign-edition, #interface-options .touch-replaced { dis
 #touch-console-options[hidden] { display: none; }
 
 /* The desktop console and Compact HUD retain their own layouts. */
-body.classic-touch #topbar {
-  /* Align the button faces with the rounded corner rather than the notch. */
-  --corner: env(safe-area-inset-left);
-  left: max(var(--view-left), calc(max(var(--view-left) + 8px, var(--corner) * .4) - var(--tool-inset)));
-  top: max(env(safe-area-inset-top), var(--view-top), calc(max(var(--view-top) + 8px, var(--corner) * .23) - var(--tool-inset)));
-}
 body.classic-touch #wrap {
   height: max(240px,calc(var(--page-height) - var(--ct-reserve,0px)));
 }
@@ -628,9 +633,7 @@ body.classic-touch.hud-hidden #wrap,
 body.classic-touch:has(#settingsbtn[aria-expanded="true"]) #wrap { --ct-reserve: 0px; }
 body.classic-touch #classic-console {
   left: var(--view-left); right: var(--view-right); bottom: var(--view-bottom);
-  padding: 0 max(0px,calc(env(safe-area-inset-right) - var(--view-right)))
-    max(0px,calc(env(safe-area-inset-bottom) - var(--view-bottom)))
-    max(0px,calc(env(safe-area-inset-left) - var(--view-left)));
+  padding: 0 var(--safe-right) max(0px,calc(var(--safe-bottom) - var(--view-bottom))) var(--safe-left);
   height: var(--ct-height,0px); z-index: 3;
 }
 body.classic-touch #classic-console :is(#classic-info,#classic-menu,#classic-commands),
@@ -816,8 +819,8 @@ body.touch-targeting #touch-console-controls .card-heading { display: none; }
 @media (orientation: landscape), (max-width: 600px) {
   #interface-options {
     width: 100%; min-width: var(--paint-width,0px); height: var(--page-height); max-height: var(--page-height);
-    padding: max(var(--view-top),env(safe-area-inset-top)) max(var(--view-right),env(safe-area-inset-right))
-      max(var(--view-bottom),env(safe-area-inset-bottom)) max(var(--view-left),env(safe-area-inset-left));
+    padding: max(var(--view-top),var(--safe-top)) max(var(--view-right),var(--edge-right))
+      max(var(--view-bottom),var(--safe-bottom)) max(var(--view-left),var(--edge-left));
   }
 }
 @media (orientation: landscape) {

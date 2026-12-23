@@ -26,7 +26,7 @@ export const DEFAULT_UI_OPTIONS = Object.freeze({
   dialogue: 'auto', tips: 'on',
   hud: 'compact', portraits: 'static', briefingPortraits: 'auto',
   touchHud: 'compact', consoleButtons: 'icons', touchPortrait: 'static',
-  consoleHeight: 'balanced', consoleVisibility: 'always', minimapInset: 'off',
+  consoleHeight: 'balanced', consoleVisibility: 'always', gameInset: 'off', menuInset: 'on',
   edgeSpeed: '16', sensitivity: '100', middlePan: 'on', bars: 'selected', workers: 'menu',
   groups: 'menu', labels: 'both', selectionScale: '100', textScale: '100', commandScale: '100',
   wireHealth: 'off', panelSide: 'right', saveIndicator: 'pulse', notificationTime: '2200',
@@ -50,7 +50,8 @@ const choices = {
   hud: ['compact', 'classic'],
   touchHud: ['compact', 'classic'], consoleButtons: ['icons', 'actions'],
   touchPortrait: ['hidden', 'static', 'archive', 'radio'],
-  consoleHeight: ['low', 'balanced', 'large'], consoleVisibility: ['always', 'selected'], minimapInset: ['off', 'on'],
+  consoleHeight: ['low', 'balanced', 'large'], consoleVisibility: ['always', 'selected'],
+  gameInset: ['off', 'on'], menuInset: ['off', 'on'],
   portraits: ['static', 'archive', 'radio'],
   briefingPortraits: ['auto', 'archive', 'static'],
   edgeSpeed: ['0', '8', '16', '24', '32'], sensitivity: ['50', '75', '100', '125', '150', '200'],
@@ -76,6 +77,8 @@ const choices = {
 
 export function validateUIOptions(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid interface options.');
+  if (value.gameInset === undefined && value.minimapInset !== undefined)
+    value = {...value, gameInset: value.minimapInset};
   const result = { ...DEFAULT_UI_OPTIONS };
   if (value.holdMs !== undefined) {
     if (!Number.isInteger(value.holdMs) || value.holdMs < 150 || value.holdMs > 500 || value.holdMs % 50)
@@ -297,6 +300,8 @@ export function createInterfaceOptions() {
     body.dataset.pause = options.pause;
     body.dataset.appearance = options.appearance;
     body.dataset.hand = options.mirrored ? 'left' : 'right';
+    body.dataset.gameInset = options.gameInset;
+    body.dataset.menuInset = options.menuInset;
     body.dataset.dialogue = options.dialogue;
     body.classList.toggle('phone', options.phone);
     $('touch-tools').hidden = !media.matches || options.quick !== 'on';

@@ -206,6 +206,14 @@ if (process.argv[2] === '--test-interface') {
     assert.equal(classicHudActive({ hud: 'classic' }, coarse, width, height), false, 'Classic must not displace mobile or undersized layouts');
   assert.equal(classicHudActive({ hud: 'compact' }, false, 1440, 900), false);
   const { touchConsoleLayout } = await import('./classic-touch.js');
+  const { browserGutters } = await import('./ui-runtime.js');
+  assert.deepEqual(browserGutters(844, 844, 47, 47, 270), [0, 0]);
+  assert.deepEqual(browserGutters(844, 797, 47, 47, 270), [0, 47]);
+  assert.deepEqual(browserGutters(844, 797, 47, 47, -90), [0, 47]);
+  assert.deepEqual(browserGutters(844, 797, 47, 47, 90), [47, 0]);
+  assert.deepEqual(browserGutters(844, 750, 47, 47, 90), [47, 47]);
+  assert.deepEqual(browserGutters(844, 720, 47, 47, 90), [0, 0]);
+  assert.deepEqual(browserGutters(844, 797, 47, 47, 0), [0, 0]);
   const touchPrefs = { touchHud: 'classic', consoleHeight: 'balanced' };
   for (const [coarse, width, height, expected] of [[true, 568, 320, true], [true, 1024, 768, true],
     [true, 390, 844, false], [true, 640, 640, false], [false, 1440, 900, false]]) {
@@ -269,8 +277,8 @@ if (process.argv[2] === '--test-interface') {
     }
     const notch = {left: 47, right: 47, bottom: 21, angle: mirrored ? 270 : 90};
     for (const height of [320, 390]) {
-      const layoutAt = (minimap, minimapInset = prefs.minimapInset, insets = notch) => {
-        const options = {...prefs, minimap, minimapInset};
+      const layoutAt = (minimap, gameInset = prefs.gameInset, insets = notch) => {
+        const options = {...prefs, minimap, gameInset};
         return touchConsoleLayout(844, height, options, 55, minimapSize(options, true, 844, height), 120, insets);
       };
       const standard = layoutAt(100);
@@ -291,6 +299,15 @@ if (process.argv[2] === '--test-interface') {
         assert.equal(layoutAt(scale, 'on', {...notch, angle: mirrored ? 90 : 270}).mapInset, 0);
       }
       assert.ok(layoutAt(200).map > standard.map, 'The enlarged map still grows');
+      for (const covered of [0, 12, 47]) {
+        const commandSide = {...notch, angle: mirrored ? 90 : 270,
+          coveredLeft: mirrored ? covered : 0, coveredRight: mirrored ? 0 : covered};
+        for (const inset of ['on', 'off']) {
+          const layout = layoutAt(100, inset, commandSide);
+          assert.equal(layout.commandGuard + covered, 47, 'Reserve the command-side cutout exactly once');
+          assert.equal(layout.mapInset, 0, 'A clipped command edge does not change the physical notch side');
+        }
+      }
     }
     const flat = touchConsoleLayout(568, 320, {...prefs, consoleHeight: 'low'}, 48, 96, 120, {count: 12});
     assert.equal(flat.bridge, 81, 'Low retains its original height without a home indicator');
@@ -387,6 +404,15 @@ if (process.argv[2] === '--test-interface') {
   }
   assert.throws(() => validateUIOptions({ fullscreen: 'always' }));
   assert.throws(() => validateUIOptions({ minimapInset: 'invalid' }));
+  assert.throws(() => validateUIOptions({ gameInset: 'invalid' }));
+  assert.throws(() => validateUIOptions({ menuInset: 'invalid' }));
+  assert.equal(validateUIOptions({}).menuInset, 'on');
+  assert.equal(validateUIOptions({}).gameInset, 'off');
+  assert.equal(validateUIOptions({minimapInset: 'on'}).gameInset, 'on');
+  assert.equal(validateUIOptions({minimapInset: 'on', gameInset: 'off'}).gameInset, 'off');
+  writeUIOptions(storage, {menuInset: 'off', gameInset: 'on'});
+  assert.equal(readUIOptions(storage).menuInset, 'off');
+  assert.equal(readUIOptions(storage).gameInset, 'on');
   assert.equal(validateUIOptions({}).holdMs, 350);
   for (let holdMs = 150; holdMs <= 500; holdMs += 50) assert.equal(validateUIOptions({holdMs}).holdMs, holdMs);
   for (const holdMs of [100, 175, 550, '350', null]) assert.throws(() => validateUIOptions({holdMs}));

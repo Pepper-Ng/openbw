@@ -398,9 +398,9 @@ class BrowserUI(unittest.TestCase):
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
     def test_mobile_insets_and_unit_stats(self):
         for hud in ("classic", "compact"):
-            page = self.open_page(750, 320, True, touchHud=hud, consoleHeight="low", minimap=200, tips="off")
-            page.add_style_tag(content="""body.classic-touch #classic-console, #wrap::before {
-                padding: 0 47px 21px; }""")
+            page = self.open_page(750, 320, True, touchHud=hud, consoleHeight="low", minimap=200, tips="off",
+                                  gameInset="on" if hud == "compact" else "off")
+            page.add_style_tag(content="body { --safe-left: 47px; --safe-right: 47px; --safe-bottom: 21px; }")
             page.tap("#campaign-start")
             page.tap("#briefing-begin")
             page.wait_for_function("window.__bw?.x.openbw_frame()>4")
@@ -455,7 +455,7 @@ class BrowserUI(unittest.TestCase):
         minimap.wait_for()
         original = minimap.bounding_box()
         self.assertEqual(original["x"], 19)
-        choices = page.locator('[data-setting="minimapInset"]')
+        choices = page.locator('[data-setting="gameInset"]')
         for selected, action in [("on", "cancel"), ("on", "apply"), ("off", "apply")]:
             page.tap("#settingsbtn")
             page.tap("#settings [data-options-open]")
@@ -473,7 +473,7 @@ class BrowserUI(unittest.TestCase):
             self.assertEqual(page.evaluate("document.elementFromPoint(2,340).id"),
                              "screen" if inset else "classic-frame")
             if action == "apply":
-                self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('openbw-interface-v1')).options.minimapInset"),
+                self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('openbw-interface-v1')).options.gameInset"),
                                  selected)
 
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
@@ -712,8 +712,124 @@ class BrowserUI(unittest.TestCase):
         page.tap('#card [aria-label="Cancel"]')
         expect(page.locator('#card [aria-label="Advanced"]')).to_be_visible()
 
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_landscape_notch_navigation(self):
+        # Set the preferences once, not on each navigation: this tests persistence.
+        page = self.open_page(844, 390, True)
+        page.evaluate("""localStorage.setItem('openbw-interface-v1', JSON.stringify({
+            version: 1, options: {touchHud: 'classic', minimapInset: 'off', tips: 'off'}
+        }))""")
+        page.add_init_script("""document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style');
+          style.textContent = `@media (orientation: landscape) {
+            body { --safe-left: 47px; --safe-right: 47px; --safe-bottom: 21px; }
+          }`;
+          document.head.append(style);
+        })""")
+        page.goto(BASE + "?campaign=1&edition=sc")
+        gear = page.locator("#start-navigation button")
+        edition = page.locator("#edition-switch")
+
+        def check_menu(margin):
+            expect(edition).to_be_visible()
+            self.assertAlmostEqual(edition.evaluate("el => el.getBoundingClientRect().left"), margin, delta=0.5)
+            self.assertAlmostEqual(gear.evaluate("el => innerWidth - el.getBoundingClientRect().right"), margin, delta=0.5)
+            self.assert_touch_targets(page, "#start-navigation button,#play-modes button,#edition-switch button")
+
+        def rotate():
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_function("innerWidth < innerHeight && !document.body.classList.contains('classic-touch')")
+            page.set_viewport_size({"width": 844, "height": 390})
+            page.wait_for_function("innerWidth > innerHeight && document.body.classList.contains('classic-touch')")
+
+        for attempt, (margin, map_left) in enumerate([(51, 19), (12, 53)]):
+            check_menu(margin)
+            page.reload()
+            check_menu(margin)
+            rotate()
+            check_menu(margin)
+            page.tap("#campaign-start")
+            if attempt:
+                # The previous run left a real autosave in this isolated context.
+                page.once("dialog", lambda dialog: dialog.accept())
+            page.tap("#briefing-begin")
+            page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+            minimap = page.locator("#classic-minimap")
+            expect(minimap).to_be_visible()
+            self.assertEqual(minimap.evaluate("el => el.getBoundingClientRect().left"), map_left)
+            rotate()
+            page.wait_for_function("x => document.querySelector('#classic-minimap').getBoundingClientRect().left === x",
+                                   arg=map_left)
+            self.assert_minimap_frame(page)
+            page.tap("#settingsbtn")
+            page.tap('[data-menu-open="more"]')
+            page.tap("#opt-resign")
+            page.tap("#opt-resign")
+            page.tap("#go-new")
+            check_menu(margin)
+            if not attempt:
+                for action in ("cancel", "apply"):
+                    gear.tap()
+                    page.tap("#tab-hud")
+                    for key, selected in [("gameInset", "on"), ("menuInset", "off")]:
+                        choice = page.locator(f'[data-setting="{key}"] [data-choice="{selected}"]')
+                        expect(choice).to_have_attribute("aria-pressed", "false")
+                        choice.tap()
+                    page.tap("#options-" + action)
+                    check_menu(51 if action == "cancel" else 12)
+
+    def test_landscape_delayed_viewport(self):
+        page = self.open_page(390, 844, True, touchHud="classic")
+        self.sandbox(page)
+        page.set_viewport_size({"width": 844, "height": 390})
+        frame = page.locator("#classic-frame")
+        expect(frame).to_be_visible()
+        page.evaluate("""() => {
+          Object.defineProperties(visualViewport, {
+            width: {value:797, configurable:true}, offsetLeft: {value:47, configurable:true}
+          });
+          visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        expect(frame).to_have_attribute("width", "797")
+        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().left"), 47)
+        # The final dimensions arrive silently after the first few frames.
+        page.wait_for_timeout(270)
+        page.evaluate("() => { delete visualViewport.width; delete visualViewport.offsetLeft; }")
+        expect(frame).to_have_attribute("width", "844", timeout=2000)
+        self.assertEqual(frame.evaluate("el => el.getBoundingClientRect().left"), 0)
+        expect(page.locator("#screen")).to_have_attribute("width", "844")
+        self.assert_minimap_frame(page)
+
+    def test_landscape_command_clearance(self):
+        page = self.open_page(844, 390, True, touchHud="classic")
+        page.add_style_tag(content="body { --safe-left: 47px; --safe-right: 47px; }")
+        page.evaluate("""() => {
+          Object.defineProperty(screen.orientation, 'angle', {value:270, configurable:true});
+          Object.defineProperty(screen, 'width', {value:844, configurable:true});
+          screen.orientation.dispatchEvent(new Event('change'));
+        }""")
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_idle_workers(0)>0")
+        page.tap("#touch-tools")
+        page.tap("#quick-worker")
+        page.tap('#card [aria-label="Cancel"]')
+        grid = page.locator("#card .command-grid")
+        expect(grid).to_be_visible()
+        for width in (844, 797, 844):
+            page.set_viewport_size({"width": width, "height": 390})
+            page.wait_for_function("w => __bw.x.openbw_framebuffer_width() === w", arg=width)
+            page.wait_for_function("document.querySelector('.command-grid').getBoundingClientRect().right === 790")
+            self.assertEqual(page.locator("#screen").evaluate("el => el.getBoundingClientRect().right"), width)
+            self.assertEqual(page.evaluate("document.elementFromPoint(796,350).id"), "classic-frame")
+            if width == 844:
+                self.assertEqual(page.evaluate("document.elementFromPoint(830,350).id"), "screen")
+            self.assert_touch_targets(page, "#card button,#classic-minimap,#topbar button")
+
     def test_landscape_menu_first_tap(self):
         page = self.open_page(844, 320, True)
+        page.evaluate("""localStorage.setItem('openbw-interface-v1', JSON.stringify({
+            version: 1, options: {menuInset: 'off'}
+        }))""")
         page.goto("about:blank")
         page.goto(BASE + "?campaign=1&edition=sc")
         gear = page.locator("#start-navigation button")
@@ -732,8 +848,8 @@ class BrowserUI(unittest.TestCase):
             cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         else:
             gear.evaluate("""el => el.addEventListener('touchstart', () => {
-              document.body.style.setProperty('--touch-left', '47px');
-              document.body.style.setProperty('--touch-right', '47px');
+              document.body.style.setProperty('--safe-left', '47px');
+              document.body.style.setProperty('--safe-right', '47px');
             }, {once: true})""")
             gear.tap()
         expect(dialog).to_be_visible()

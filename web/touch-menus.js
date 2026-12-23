@@ -80,9 +80,10 @@ export function createTouchMenus(dialog, coarse) {
   choiceRow('hand', []);
   choiceRow('buildDock', ['Beside map', 'Wide']);
   choiceRow('touchHud', []);
+  choiceRow('gameInset', []);
+  choiceRow('menuInset', []);
   choiceRow('consoleButtons', []);
   choiceRow('consoleHeight', []);
-  choiceRow('minimapInset', []);
   choiceRow('consoleVisibility', []);
   choiceRow('objectiveButton', ['Right tab', 'Toolbar']);
   choiceRow('objectives', ['Collapsed', 'Expanded', 'Menu only']);
