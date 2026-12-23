@@ -298,6 +298,11 @@ summary { cursor: pointer; }
 .option-section summary { padding: 12px 0; color: var(--focus); }
 .option-section input { width: 100%; min-width: 0; }
 #play-metrics, #play-shortcuts { position: fixed; z-index: 5; }
+#viewport-readout {
+  position: fixed; z-index: 40; left: 50%; top: 50%; transform: translate(-50%,-50%);
+  pointer-events: none; white-space: pre; background: #08121df2; color: #dcf5ff;
+  font: clamp(9px,2vw,12px)/1.4 monospace; padding: 5px 8px; border-radius: 5px;
+}
 #play-metrics { right: max(8px, env(safe-area-inset-right)); top: var(--resources-bottom, 52px);
   color: #edf9ff; background: #071722d9; border-radius: 5px; pointer-events: none;
   font: 12px/1.5 monospace; padding: 4px 8px; max-width: 50vw; text-align: right; }

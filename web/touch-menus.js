@@ -25,6 +25,16 @@ function bindOptionsTap(button) {
 // Reuse the real form fields so touch and mouse share validation, preview and Cancel.
 export function createTouchMenus(dialog, coarse) {
   bindOptionsTap($('start-navigation').querySelector('[data-options-open]'));
+  // Share a single layout row and hit-test surface instead of overlapping
+  // the header and the tabs with a negative margin on landscape phones.
+  const headerRow = matchMedia('(pointer: coarse) and (orientation: landscape) and (max-height: 599px)');
+  function placeModes() {
+    const modes = $('play-modes');
+    if (headerRow.matches) $('start-navigation').before(modes);
+    else if (modes.parentElement !== $('controls')) $('controls').prepend(modes);
+  }
+  headerRow.addEventListener('change', placeModes);
+  placeModes();
   const narrow = matchMedia('(orientation: portrait) and (max-width: 599px)');
   const tabs = dialog.querySelector('.options-tabs');
   const panels = dialog.querySelector('.options-panels');

@@ -214,6 +214,8 @@ if (process.argv[2] === '--test-interface') {
   assert.deepEqual(browserGutters(844, 750, 47, 47, 90), [47, 47]);
   assert.deepEqual(browserGutters(844, 720, 47, 47, 90), [0, 0]);
   assert.deepEqual(browserGutters(844, 797, 47, 47, 0), [0, 0]);
+  assert.deepEqual(browserGutters(844, 797, 47, 0, 0), [47, 0]);
+  assert.deepEqual(browserGutters(844, 797, 0, 47, 0), [0, 47]);
   const touchPrefs = { touchHud: 'classic', consoleHeight: 'balanced' };
   for (const [coarse, width, height, expected] of [[true, 568, 320, true], [true, 1024, 768, true],
     [true, 390, 844, false], [true, 640, 640, false], [false, 1440, 900, false]]) {

@@ -1,6 +1,6 @@
 /* Loaded only for a coarse primary pointer. Phones and tablets share touch targets. */
 body {
-  --usable-width: calc(max(100dvw,var(--paint-width,0px)) - var(--touch-left) - var(--touch-right));
+  --usable-width: calc(100dvw - var(--touch-left) - var(--touch-right));
   --usable-height: calc(var(--page-height) - var(--touch-top) - var(--touch-bottom));
   --deck-room: calc(100dvw - var(--minimap-edge, 112px) - var(--touch-right) - 14px);
 }
@@ -41,11 +41,6 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
 #terrain-panel #map-preview { max-width: 100%; height: auto; }
 #terrain-panel #library-status:empty { display: none; }
 #terrain-panel #preview-map { width: 100%; min-height: 44px; }
-@media (orientation: landscape) and (max-height: 599px) {
-  #terrain-panel { grid-area: 3 / 1; }
-  #controls #sandbox-library { grid-area: 4 / 1; }
-  #controls #practice-options { grid-area: 5 / 1; }
-}
 #controls[data-mode="multiplayer"] #mp { margin-top: 6px; }
 #controls[data-mode="multiplayer"] #mp h2 { display: none; }
 #controls[data-mode="multiplayer"]:has(#mp-host-confirm[hidden]) #map-row { display: none; }
@@ -135,7 +130,7 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
     --edge-right: 0px;
     --touch-left: calc(var(--view-left) + 8px);
     --touch-right: calc(var(--view-right) + 8px);
-    --usable-width: calc(max(100dvw,var(--paint-width,0px)) - var(--touch-left) - var(--touch-right));
+    --usable-width: calc(100dvw - var(--touch-left) - var(--touch-right));
   }
 }
 body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width,136px) / 2 - var(--touch-left) - 4px); }
@@ -345,8 +340,6 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
 @media (orientation: landscape) and (max-height: 599px) {
   #overlay.menu-mode {
     padding: var(--touch-top) var(--touch-right) var(--touch-bottom) var(--touch-left);
-    --menu-row-height: 50px;
-    --brand-width: 114px;
   }
   #overlay.menu-mode:has(#controls[style*="block"]) {
     --label-inset: max(0px, calc(var(--safe-left) - var(--outside-left,0px) - var(--touch-left) - 4px));
@@ -354,14 +347,12 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
     background-image: radial-gradient(ellipse 50% 110% at top, #1c4057aa, transparent);
   }
   #overlay.menu-mode:has(#controls[style*="block"]) .card { padding-inline: 0; max-width: none; }
-  #overlay:has(#controls[style*="block"]) #start-header {
-    position: relative; min-height: var(--menu-row-height); margin: 0;
-  }
-  #start-navigation { display: flex; position: relative; z-index: 1; }
+  #overlay:has(#controls[style*="block"]) #start-header { gap: 8px; margin-bottom: 8px; }
+  #overlay:not(:has(#controls[style*="block"])) #start-header #play-modes { display: none; }
+  #start-navigation { display: flex; flex: none; }
   #start-header h1 { font-size: 15px; }
   #start-navigation button { width: 44px; height: 44px; padding: 0; font-size: 0; gap: 0; }
-  #play-modes { margin: calc(-1 * var(--menu-row-height)) 52px 8px var(--brand-width);
-    position: relative; padding: 2px; gap: 2px; }
+  #play-modes { flex: 1; min-width: 0; margin: 0; padding: 2px; gap: 2px; }
   #play-modes button { min-height: 44px; padding: 2px; flex-direction: row; font-size: 13px; }
   #campaign-setup { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.04fr); gap: 8px 12px; align-items: start; }
   #campaign-edition { grid-column: 1; grid-row: 1; }
@@ -376,15 +367,15 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
   #campaign-launch button { flex: 1 1 90px; font-size: 13px; }
   #campaign-latest, #campaign-saves, #campaign-codes, #campaign-tools, #save-management { grid-column: 1/-1; }
   #controls[data-mode="sandbox"][style*="block"] { display: grid !important; grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 14px; align-items: start; }
-  #controls[data-mode="sandbox"] #play-modes { grid-column: 1/-1; }
-  #sandbox-start { grid-column: 2; grid-row: 3; }
+  #sandbox-start { grid-column: 2; grid-row: 2; }
   #sandbox-launch-info { display: none; }
   #sandbox-start button { flex: 1; font-size: 13px; }
-  #controls[data-mode="sandbox"] #slots { grid-area: 2 / 2; }
-  #controls[data-mode="sandbox"] #map-row { grid-area: 2 / 1; }
+  #controls[data-mode="sandbox"] #slots { grid-area: 1 / 2; }
+  #controls[data-mode="sandbox"] #map-row { grid-area: 1 / 1; }
   #overlay.menu-mode #map-row { grid-template-columns: 38px minmax(0,1fr); }
   #overlay.menu-mode #map-info, #overlay.menu-mode #load-wrap { grid-column: 1/-1; }
-  #extra-slots { grid-column: 2; grid-row: 4; }
+  #terrain-panel { grid-area: 2 / 1; }
+  #extra-slots { grid-area: 3 / 2; }
   #sandbox-library { grid-area: 3 / 1; }
   #practice-options { grid-area: 4 / 1; }
   #spectate-row, #lobby-hint { grid-column: 1/-1; }
@@ -415,7 +406,6 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
   #save-status { grid-column: 1/-1; }
 }
 @media (orientation: landscape) and (max-width: 550px) {
-  #overlay.menu-mode { --brand-width: 80px; }
   #start-header #home .brand-mark { display: none !important; }
   #settings .settings-actions { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
@@ -818,7 +808,7 @@ body.touch-targeting #touch-console-controls .card-heading { display: none; }
 /* Landscape: a single fixed action bar, a category rail and one scrolling page. */
 @media (orientation: landscape), (max-width: 600px) {
   #interface-options {
-    width: 100%; min-width: var(--paint-width,0px); height: var(--page-height); max-height: var(--page-height);
+    width: 100%; height: var(--page-height); max-height: var(--page-height);
     padding: max(var(--view-top),var(--safe-top)) max(var(--view-right),var(--edge-right))
       max(var(--view-bottom),var(--safe-bottom)) max(var(--view-left),var(--edge-left));
   }

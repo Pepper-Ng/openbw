@@ -279,7 +279,7 @@
       --command-columns: 2;
       --command-width: calc(var(--command-columns) * var(--action-size, 64px) + (var(--command-columns) - 1) * 4px + 4px);
     }
-    #wrap, #overlay { min-width: var(--paint-width, 0px); height: var(--page-height); }
+    #wrap, #overlay { height: var(--page-height); }
     #wrap::before { content: ''; position: absolute; pointer-events: none;
       padding: 0 max(var(--view-right),var(--edge-right)) max(var(--view-bottom),var(--safe-bottom))
         max(var(--view-left),var(--edge-left)); }

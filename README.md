@@ -296,6 +296,7 @@ The PPM output is ignored by Git. Node may print an experimental WASI warning.
 | Computer-opponent module is missing | Set all opponents to None, or build the selected bot module. |
 | HTML returned instead of WebAssembly | Check the server URL and that the requested `.wasm` file exists. |
 | Changes do not appear | Rebuild after C++ edits, then reload with the browser cache disabled or a fresh URL query string. |
+| A phone shows an empty edge or a misplaced tap after rotation | Open `?campaign=1&viewport-debug=1`. Capture the on-screen measurements before and after rotating, then tap the gear on the returned menu. The readout stays local. Open the normal URL to turn it off. |
 | A listed map fails to load | Try bundled Weave or a local map file; other maps need external network access. |
 | Game stalls or stops updating | Inspect the browser console. Include the error, browser, map, selected unit, and preceding action in a bug report. |
 

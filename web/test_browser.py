@@ -800,6 +800,71 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator("#screen")).to_have_attribute("width", "844")
         self.assert_minimap_frame(page)
 
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_landscape_cropped_return(self):
+        page = self.open_page(844, 390, True)
+        page.evaluate("""localStorage.setItem('openbw-interface-v1', JSON.stringify({
+          version: 1, options: {touchHud:'classic', gameInset:'off', menuInset:'off', tips:'off'}
+        }))""")
+        # Model the native web view losing one inset while reporting its old visual width.
+        page.add_init_script("""
+          Object.defineProperty(navigator, 'userAgent', {value: 'Mobile CriOS/136.0'});
+          Object.defineProperties(screen, {width: {value:390}, height: {value:844}});
+          Object.defineProperty(window, 'orientation', {value:0});
+          Object.defineProperties(screen.orientation, {angle:{value:0}, type:{value:'landscape-primary'}});
+          window.coverRequests = 0;
+          window.addEventListener('load', () => {
+            const meta = document.querySelector('meta[name="viewport"]');
+            new MutationObserver(() => {
+              if (meta.content.includes('viewport-fit=cover')) coverRequests++;
+            }).observe(meta, {attributeFilter:['content']});
+          });
+          document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            style.textContent = '@media (orientation:landscape){body{--safe-left:47px;--safe-right:47px;--safe-bottom:21px}}';
+            document.head.append(style);
+          });
+          Object.defineProperties(visualViewport, {
+            width: {get:() => innerWidth === 797 ? 844 : innerWidth},
+            scale: {get:() => innerWidth === 797 ? 797/844 : 1}
+          });
+        """)
+        page.goto(BASE + "?campaign=1&viewport-debug=1")
+        page.wait_for_function("window.coverRequests === 1")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        page.set_viewport_size({"width": 390, "height": 844})
+        expect(page.locator("#classic-frame")).to_be_hidden()
+        page.set_viewport_size({"width": 797, "height": 330})
+        page.wait_for_function("window.coverRequests === 2 && __bw.x.openbw_framebuffer_width() === 797")
+        expect(page.locator("#classic-frame")).to_have_attribute("width", "797")
+        self.assertEqual(page.locator("#screen").evaluate("el => el.getBoundingClientRect().left"), 0)
+        self.assertEqual(page.locator("#classic-minimap").evaluate("el => el.getBoundingClientRect().left"), 6)
+        self.assert_minimap_frame(page)
+        page.tap("#settingsbtn")
+        page.tap('[data-menu-open="more"]')
+        page.tap("#opt-resign")
+        page.tap("#opt-resign")
+        page.tap("#go-new")
+        gear = page.locator("#start-navigation button")
+        expect(gear).to_be_visible()
+        expect(page.locator("#viewport-readout")).to_contain_text("Outside 47/0")
+        self.assertEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"), 12)
+        self.assertEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 785)
+        self.assert_touch_targets(page, "#start-navigation button,#play-modes button")
+        # Tap the drawn icon, without Playwright scrolling the target into view.
+        page.touchscreen.tap(763, 33)
+        expect(page.locator("#interface-options")).to_be_visible()
+        page.tap("#tab-hud")
+        page.tap('[data-setting="menuInset"] [data-choice="on"]')
+        page.tap("#options-apply")
+        self.assertEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"), 12)
+        self.assertEqual(page.evaluate("window.coverRequests"), 1)
+        page.set_viewport_size({"width": 844, "height": 390})
+        page.wait_for_function("document.querySelector('#edition-switch').getBoundingClientRect().left === 51")
+        self.assert_touch_targets(page, "#start-navigation button,#play-modes button")
+
     def test_landscape_command_clearance(self):
         page = self.open_page(844, 390, True, touchHud="classic")
         page.add_style_tag(content="body { --safe-left: 47px; --safe-right: 47px; }")

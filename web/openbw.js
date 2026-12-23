@@ -3363,6 +3363,7 @@ function campaignMenuAddress(mission = $('mission-select').value) {
   const address = new URL(location.origin + location.pathname);
   address.searchParams.set('campaign', '1');
   address.searchParams.set('edition', mission.startsWith('bw') ? 'bw' : 'sc');
+  if (new URLSearchParams(location.search).get('viewport-debug') === '1') address.searchParams.set('viewport-debug', '1');
   if (campaignOptionalMissionIds.includes(mission)) address.searchParams.set('mission', mission);
   if (campaignDebug) address.searchParams.set('campaign-debug', '1');
   return address;
