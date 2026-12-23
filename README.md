@@ -93,7 +93,7 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 
 Touch screens use a dedicated HUD. The menu background and battlefield fill the browser viewport. Controls adjust to the visible area when you rotate the device or the browser bars change size. Tap the gear at the top right of the main menu to open Options.
 
-In landscape, the mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
+On landscape phones, the main menu uses the full visible width with equal side margins. The mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
 
 - Tap a friendly unit to select it. With a unit selected, tap ground, resources, or enemies for a contextual order.
 - **Options > HUD > UI size** adjusts the top-left toolbar as well as gameplay buttons. At 100% the toolbar buttons look 33 pixels wide but keep a 44-pixel tap area.

@@ -738,12 +738,16 @@ class BrowserUI(unittest.TestCase):
             gear.tap()
         expect(dialog).to_be_visible()
         page.tap("#options-cancel")
-        self.assertAlmostEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 844 - 47 - 4, delta=0.5)
+        self.assertAlmostEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 844 - 12, delta=0.5)
         for width, height in [(844, 390), (390, 844), (750, 280), (480, 320)]:
             with self.subTest(width=width):
                 page.set_viewport_size({"width": width, "height": height})
                 self.assert_touch_targets(page, "#start-navigation button,#play-modes button")
                 if width > height:
+                    for selector in ("#home", "#edition-switch", "#campaign-missions", ".mission-row"):
+                        left = page.locator(selector).first.evaluate("el => el.getBoundingClientRect().left")
+                        self.assertAlmostEqual(left, 12, delta=0.5, msg=selector)
+                    self.assertAlmostEqual(gear.evaluate("el => el.getBoundingClientRect().right"), width - 12, delta=0.5)
                     right, center, gap = gear.evaluate("""el => {
                       const button = el.getBoundingClientRect();
                       const tabs = document.querySelector('#play-modes').getBoundingClientRect();
@@ -757,6 +761,10 @@ class BrowserUI(unittest.TestCase):
                 gear.tap()
                 expect(dialog).to_be_visible()
                 page.tap("#options-cancel")
+        for mode, panel in [("sandbox", "#map-row"), ("multiplayer", "#mp-setup")]:
+            page.tap("#mode-" + mode)
+            self.assertAlmostEqual(page.locator(panel).evaluate("el => el.getBoundingClientRect().left"), 12, delta=0.5)
+            self.assertTrue(page.locator("#overlay").evaluate("el => el.scrollWidth <= el.clientWidth"))
 
     def test_mobile_visual_viewport(self):
         page = self.open_page(844, 390, True, touchHud="classic")
@@ -791,6 +799,8 @@ class BrowserUI(unittest.TestCase):
         page.tap("#options-cancel")
         page.evaluate("setVisibleArea(30,750,'scroll')")
         page.wait_for_function("document.querySelector('#home').getBoundingClientRect().left >= 30")
+        self.assertAlmostEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"),
+                               30 + 12, delta=0.5)
         self.assertTrue(gear.evaluate("""b => {
           const r=b.getBoundingClientRect();
           return r.right > 750 && r.right <= 780 && r.top >= 8;

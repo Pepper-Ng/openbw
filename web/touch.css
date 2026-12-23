@@ -333,7 +333,16 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
     --menu-row-height: 50px;
     --brand-width: 114px;
   }
-  #overlay.menu-mode .card { width: min(100%, 980px); max-width: 980px; }
+  /* Browser bars reduce the visible width. A side cutout only affects part
+     of the edge, so protect labels rather than narrowing the whole menu. */
+  #overlay.menu-mode:has(#controls[style*="block"]) {
+    --menu-left: calc(var(--view-left) + 12px);
+    --menu-right: calc(var(--view-right) + 12px);
+    --label-inset: max(0px, calc(var(--touch-left) - var(--menu-left)));
+    padding-inline: var(--menu-left) var(--menu-right);
+    background-image: radial-gradient(ellipse 50% 110% at top, #1c4057aa, transparent);
+  }
+  #overlay.menu-mode:has(#controls[style*="block"]) .card { padding-inline: 0; max-width: none; }
   #overlay:has(#controls[style*="block"]) #start-header {
     position: relative; min-height: var(--menu-row-height); margin: 0;
   }
@@ -347,6 +356,10 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
   #campaign-edition { grid-column: 1; grid-row: 1; }
   #campaign-progress { grid-column: 1; grid-row: 2; }
   #campaign-missions { grid-column: 1; grid-row: 3; max-height: max(120px,calc(var(--usable-height) - 144px)); overflow-y: auto; }
+  #overlay #campaign-progress { padding-left: max(2px, var(--label-inset)); }
+  #overlay #campaign-missions .campaign-episode { padding-left: max(6px, var(--label-inset)); }
+  #overlay #campaign-missions .mission-row { padding-left: max(10px, var(--label-inset)); }
+  #overlay #map-info, #overlay #load-wrap { padding-left: var(--label-inset); }
   #campaign-launch { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
   #campaign-launch-info { flex-basis: 100%; }
   #campaign-launch button { flex: 1 1 90px; font-size: 13px; }
