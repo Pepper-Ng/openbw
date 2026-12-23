@@ -301,6 +301,20 @@ class BrowserUI(unittest.TestCase):
                 page.touchscreen.tap(422, 270)
                 expect(page.locator("#quick-panel")).to_be_hidden()
 
+    def assert_minimap_frame(self, page):
+        # Check actual artwork pixels on both sides of each edge of the square opening.
+        edges = page.locator("#classic-minimap").evaluate("""map => {
+          const frame = document.querySelector('#classic-frame');
+          const ctx = frame.getContext('2d');
+          const rect = map.getBoundingClientRect(), art = frame.getBoundingClientRect();
+          const x = Math.round(rect.left - art.left), y = Math.round(rect.top - art.top);
+          const w = Math.round(rect.width), h = Math.round(rect.height);
+          const cx = x + Math.floor(w/2), cy = y + Math.floor(h/2);
+          return [[x-1,cy],[x,cy],[x+w-1,cy],[x+w,cy],
+                  [cx,y-1],[cx,y],[cx,y+h-1],[cx,y+h]].map(([u,v]) => ctx.getImageData(u,v,1,1).data[3]);
+        }""")
+        self.assertEqual(edges, [255, 0, 0, 255, 255, 0, 0, 255])
+
     @unittest.skipUnless(os.getenv("OPENBW_ENGINE", "chromium") == "chromium", "Requires safe-area emulation via CDP")
     def test_classic_touch_home_indicator(self):
         page = self.open_page(844, 390, True, touchHud="classic")
@@ -326,6 +340,10 @@ class BrowserUI(unittest.TestCase):
         face = page.locator("#pausebtn").evaluate("""el =>
             el.getBoundingClientRect().left + parseFloat(getComputedStyle(el, '::before').left)""")
         self.assertAlmostEqual(face, bounds["x"], delta=1)
+        self.assert_minimap_frame(page)
+        resources = page.locator("#resources")
+        expect(resources).to_be_visible()
+        self.assertAlmostEqual(resources.evaluate("e => innerWidth - e.getBoundingClientRect().right"), face, delta=1)
         self.assert_touch_targets(page, "#topbar button,#classic-minimap")
         self.assertGreater(page.locator("#screen").evaluate("el => el.clientHeight"), 289)
         page.touchscreen.tap(422, 152)
@@ -451,6 +469,7 @@ class BrowserUI(unittest.TestCase):
             page.wait_for_function("x => document.querySelector('#classic-minimap').getBoundingClientRect().left === x",
                                    arg=53 if inset else 19)
             self.assertEqual(minimap.bounding_box()["width"], original["width"])
+            self.assert_minimap_frame(page)
             self.assertEqual(page.evaluate("document.elementFromPoint(2,340).id"),
                              "screen" if inset else "classic-frame")
             if action == "apply":
@@ -692,6 +711,118 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator("#classic-page")).to_have_text("")
         page.tap('#card [aria-label="Cancel"]')
         expect(page.locator('#card [aria-label="Advanced"]')).to_be_visible()
+
+    def test_landscape_menu_first_tap(self):
+        page = self.open_page(844, 320, True)
+        page.goto("about:blank")
+        page.goto(BASE + "?campaign=1&edition=sc")
+        gear = page.locator("#start-navigation button")
+        dialog = page.locator("#interface-options")
+        gear.wait_for()
+        # The safe area can change after the first landscape paint but before release.
+        box = gear.bounding_box()
+        assert box is not None
+        self.assertGreater(box["x"] + box["width"], 844 - 24)
+        self.assertLess(box["y"], 20)
+        point = {"x": box["x"] + box["width"]/2, "y": box["y"] + box["height"]/2}
+        cdp = page.context.new_cdp_session(page) if self.browser.browser_type.name == "chromium" else None
+        if cdp:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+            cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"left": 47, "right": 47, "bottom": 21}})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        else:
+            gear.evaluate("""el => el.addEventListener('touchstart', () => {
+              document.body.style.setProperty('--touch-left', '47px');
+              document.body.style.setProperty('--touch-right', '47px');
+            }, {once: true})""")
+            gear.tap()
+        expect(dialog).to_be_visible()
+        page.tap("#options-cancel")
+        self.assertAlmostEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 844 - 47 - 4, delta=0.5)
+        for width, height in [(844, 390), (390, 844), (750, 280), (480, 320)]:
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                self.assert_touch_targets(page, "#start-navigation button,#play-modes button")
+                if width > height:
+                    right, center, gap = gear.evaluate("""el => {
+                      const button = el.getBoundingClientRect();
+                      const tabs = document.querySelector('#play-modes').getBoundingClientRect();
+                      const card = document.querySelector('#campaign-launch').getBoundingClientRect();
+                      return [button.right - card.right, button.top + button.height/2 - tabs.top - tabs.height/2,
+                              button.left - tabs.right];
+                    }""")
+                    self.assertAlmostEqual(right, 0, delta=0.5)
+                    self.assertAlmostEqual(center, 0, delta=0.5)
+                    self.assertAlmostEqual(gap, 8, delta=0.5)
+                gear.tap()
+                expect(dialog).to_be_visible()
+                page.tap("#options-cancel")
+
+    def test_mobile_visual_viewport(self):
+        page = self.open_page(844, 390, True, touchHud="classic")
+        gear = page.locator("#start-navigation button")
+        dialog = page.locator("#interface-options")
+        # Change only the visual viewport, like browser bars appearing after navigation.
+        page.evaluate("""() => {
+          window.activations = 0;
+          document.querySelector('#start-navigation button').addEventListener('click', () => activations++);
+          window.setVisibleArea = (left, width, event) => {
+            const rect = {width, height: 320, offsetLeft: left, offsetTop: 8};
+            for (const [name, value] of Object.entries(rect))
+              Object.defineProperty(visualViewport, name, {configurable: true, value});
+            visualViewport.dispatchEvent(new Event(event));
+          };
+        }""")
+        cdp = page.context.new_cdp_session(page) if self.browser.browser_type.name == "chromium" else None
+        if cdp:
+            box = gear.bounding_box()
+            assert box is not None
+            point = {"x": box["x"] + box["width"]/2, "y": box["y"] + box["height"]/2}
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+        page.evaluate("setVisibleArea(0,750,'resize')")
+        page.wait_for_function("document.querySelector('#start-navigation button').getBoundingClientRect().right <= 750")
+        if cdp:
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        else:
+            gear.tap()
+        expect(dialog).to_be_visible()
+        self.assertEqual(page.evaluate("activations"), 1)
+        self.assertTrue(page.locator("#options-apply").evaluate("el => el.getBoundingClientRect().right <= 750"))
+        page.tap("#options-cancel")
+        page.evaluate("setVisibleArea(30,750,'scroll')")
+        page.wait_for_function("document.querySelector('#home').getBoundingClientRect().left >= 30")
+        self.assertTrue(gear.evaluate("""b => {
+          const r=b.getBoundingClientRect();
+          return r.right > 750 && r.right <= 780 && r.top >= 8;
+        }"""))
+        self.assertTrue(page.locator("#overlay").evaluate("""el => {
+          const r = el.getBoundingClientRect();
+          return r.left === 0 && r.right === innerWidth && r.height >= innerHeight - 1 &&
+            getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(el).backgroundColor;
+        }"""))
+        if cdp:
+            # A drag off the gear remains a scroll, not a tap.
+            box = gear.bounding_box()
+            assert box is not None
+            for event, dy in [("touchStart", 22), ("touchMove", 86)]:
+                cdp.send("Input.dispatchTouchEvent", {"type": event,
+                         "touchPoints": [{"x": box["x"] + 22, "y": box["y"] + dy}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            expect(dialog).to_be_hidden()
+            self.assertEqual(page.evaluate("activations"), 1)
+        self.sandbox(page)
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        self.assertTrue(page.evaluate("""() => {
+          const r=document.getElementById('classic-console').getBoundingClientRect();
+          return r.left === 30 && r.right === 780 && r.bottom === 328 &&
+            __bw.x.openbw_framebuffer_width() === 844 && __bw.x.openbw_framebuffer_height() === 390;
+        }"""))
+        page.evaluate("""() => {
+          for (const name of ['width','height','offsetLeft','offsetTop']) delete visualViewport[name];
+          window.dispatchEvent(new Event('pageshow'));
+        }""")
+        page.wait_for_function("document.querySelector('#classic-frame').getBoundingClientRect().width === 844")
+        self.assertEqual(page.locator("#classic-frame").evaluate("el => el.getBoundingClientRect().bottom"), 390)
 
     def test_landscape_options(self):
         page = self.open_page(568, 320, True)

@@ -1,6 +1,7 @@
 // Size the working areas first. The console trim adapts to them, not vice versa.
 const gap = 4, minTrim = 20, minCell = 44;
 const gridSize = (count, cell) => count * cell + (count - 1) * gap;
+export const classicMapSlot = {x: 6, y: 348, size: 128};
 
 export function touchConsoleLayout(width, height, options, size, requestedMap, headroom,
   {left: insetLeft = 0, right: insetRight = 0, bottom: bottomInset = 0, angle = 0, count = 0} = {}) {
@@ -94,8 +95,23 @@ export function drawTouchConsole(ctx, source, layout) {
   };
   const centerEnd = width - right - portraitWidth;
   const end = width - commandGuard;
-  slice(0, 329, 148, mapInset, left, map + layout.minimap.bottom + 13);
   if (source.width) {
+    // The native opening and the square touch target must share all four
+    // edges. Resize the surrounding trim independently of the minimap.
+    const slot = classicMapSlot;
+    const mapLeft = reflected ? width - layout.minimap.x - map : layout.minimap.x;
+    const mapTop = height - layout.minimap.bottom - map;
+    const sx = [0, slot.x, slot.x + slot.size, 148];
+    const sy = [329, slot.y, slot.y + slot.size, 480];
+    const dx = [mapInset, mapLeft, mapLeft + map, left];
+    const dy = [mapTop - 13, mapTop, mapTop + map, height];
+    for (let row = 0; row < 3; ++row) {
+      for (let col = 0; col < 3; ++col) {
+        if (row === 1 && col === 1) continue;
+        ctx.drawImage(source, sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row],
+          dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
+      }
+    }
     // Extend the same center seam as desktop. Preserve the details on either
     // side and scale the lip separately from the dark interior at row 392.
     const scale = Math.min(1, (centerEnd - left - 1) / 255);
@@ -110,6 +126,7 @@ export function drawTouchConsole(ctx, source, layout) {
       ctx.drawImage(source, x, 392, w, 88, dx, height - bridge + infoTrim, dw, bridge - infoTrim);
     }
   } else {
+    slice(0, 329, 148, mapInset, left, map + layout.minimap.bottom + 13);
     slice(148, 366, 256, left, centerEnd, bridge);
   }
   if (portraitWidth) slice(404, 369, 88, centerEnd, width - right, baseBridge);
@@ -167,7 +184,8 @@ export function createTouchConsole(root, art, source, clip, options) {
     body.style.setProperty('--caption-space', `${Math.max(0, space - top - 4)}px`);
     const reserve = prefs.consoleVisibility === 'selected' ? 0 : layout.baseBridge - 10;
     body.style.setProperty('--ct-reserve', `${reserve}px`);
-    body.classList.toggle('console-overdraw', !!(layout.mapInset || layout.commandGuard));
+    body.classList.toggle('console-overdraw', !!(layout.mapInset || layout.commandGuard) ||
+      bounds.left > 0 || bounds.right < innerWidth);
     const key = JSON.stringify(layout);
     if (key === lastKey) return;
     lastKey = key;

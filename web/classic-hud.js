@@ -1,4 +1,4 @@
-const { createTouchConsole } = await import('./classic-touch.js' + new URL(import.meta.url).search);
+const { classicMapSlot, createTouchConsole } = await import('./classic-touch.js' + new URL(import.meta.url).search);
 
 export function classicHudActive(options, coarse, width, height) {
   return options.hud === 'classic' && !coarse && width >= 960 && height >= 640;
@@ -30,7 +30,7 @@ export function classicHudLayout(width, metrics) {
   });
   // Original minimap.bin, statdata.bin and statport.bin coordinates.
   return {
-    map: rect(6, 348, 128, 128),
+    map: rect(classicMapSlot.x, classicMapSlot.y, classicMapSlot.size, classicMapSlot.size),
     menu: rect(3, 320, 64, 24),
     info: rect(160, unitPanelTop, 240, 88, 'stretch'),
     portrait: rect(413, 410, 60, 56, 'right'),

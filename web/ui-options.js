@@ -270,7 +270,7 @@ export function createInterfaceOptions() {
     const resourceBounds = $('resources').getBoundingClientRect();
     const controls = $('topbar').getBoundingClientRect();
     const signature = [innerWidth, innerHeight, current.scale, hasTimer, controls.right, controls.bottom,
-      resourceBounds.width, resourceBounds.height, $('resources').textContent].join(':');
+      resourceBounds.right, resourceBounds.bottom, resourceBounds.width, resourceBounds.height, $('resources').textContent].join(':');
     if (signature === resourceLayout) return;
     resourceLayout = signature;
     document.body.classList.toggle('has-mission-timer', hasTimer);

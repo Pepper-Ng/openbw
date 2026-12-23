@@ -7,6 +7,6 @@
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "any",
-  "background_color": "#000000",
-  "theme_color": "#151719"
+  "background_color": "#091621",
+  "theme_color": "#091621"
 }

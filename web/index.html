@@ -7,13 +7,13 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="OpenBW">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#151719">
+<meta name="theme-color" content="#091621">
 <title>OpenBW Web</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/x-icon" href="https://archive.org/download/starcraft-brood-war_202212/Starcraft%20Brood%20War.iso/BW.ICO">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; color: #cbd5e1;
-    font: 14px/1.5 system-ui, sans-serif; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #091621; color: #cbd5e1;
+    font: 14px/1.5 system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; }
   #wrap { position: fixed; inset: 0; }
   /* touch-action:none — we handle touch gestures ourselves; stop the browser from
      scrolling/zooming/double-tap-zooming on the game surface. */
@@ -22,7 +22,7 @@
      the framebuffer's bottom edge — where the minimap sits — off-screen. */
   #screen { image-rendering: pixelated; display: block; touch-action: none;
     width: 100vw; height: 100vh; width: 100dvw; height: 100dvh;
-    background: #111; cursor: default; }
+    background: #091621; cursor: default; }
   /* Anchored to the top, not vertically centred: the panel gains rows as you host or
      join, and centring made every existing row jump upward each time. Growing downwards
      keeps the title and buttons put. Scrolls if it outgrows the viewport. */
@@ -266,18 +266,21 @@
      trackpad layouts are untouched. */
   @media (pointer: coarse) {
     body {
-      --touch-top: max(8px, env(safe-area-inset-top));
-      --touch-right: max(8px, env(safe-area-inset-right));
-      --touch-bottom: max(8px, env(safe-area-inset-bottom));
-      --touch-left: max(8px, env(safe-area-inset-left));
+      --view-top: 0px; --view-right: 0px; --view-bottom: 0px; --view-left: 0px;
+      --page-height: max(100dvh, var(--paint-height, 0px));
+      --touch-top: max(calc(var(--view-top) + 8px), env(safe-area-inset-top));
+      --touch-right: max(calc(var(--view-right) + 8px), env(safe-area-inset-right));
+      --touch-bottom: max(calc(var(--view-bottom) + 8px), env(safe-area-inset-bottom));
+      --touch-left: max(calc(var(--view-left) + 8px), env(safe-area-inset-left));
       --command-columns: 2;
       --command-width: calc(var(--command-columns) * var(--action-size, 64px) + (var(--command-columns) - 1) * 4px + 4px);
     }
-    #wrap { inset: 0; width: auto; height: 100dvh; }
+    #wrap, #overlay { min-width: var(--paint-width, 0px); height: var(--page-height); }
     #wrap::before { content: ''; position: absolute; pointer-events: none;
-      padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+      padding: 0 max(var(--view-right),env(safe-area-inset-right)) max(var(--view-bottom),env(safe-area-inset-bottom))
+        max(var(--view-left),env(safe-area-inset-left)); }
     #screen { width: 100%; height: 100%; }
-    #overlay { padding: 16px var(--touch-right) var(--touch-bottom) var(--touch-left); }
+    #overlay { padding: max(16px,var(--touch-top)) var(--touch-right) var(--touch-bottom) var(--touch-left); }
     #overlay .card { box-sizing: border-box; width: min(100%, 560px); padding: 0 12px; }
     #map-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; width: 100%; }
     #load-wrap { position: static; transform: none; margin: 0; min-height: 44px;

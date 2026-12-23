@@ -17,7 +17,7 @@ const campaignSaves = () => campaignSaveModule ||= import('./campaign-saves.js?v
 // so test for the placeholder's underscores instead of matching it literally.
 const DEV = BUILD.startsWith('__') || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 const { createInterfaceOptions, createGameMenu, shortcuts } = await import('./ui-options.js?v=' + (DEV ? Date.now() : BUILD));
-const { renderIcons, setIcon, createMouseCapture, createHudTips } = await import('./ui-runtime.js?v=' + (DEV ? Date.now() : BUILD));
+const { renderIcons, setIcon, createMouseCapture, createHudTips, observeTouchViewport } = await import('./ui-runtime.js?v=' + (DEV ? Date.now() : BUILD));
 const { createLoadingPanel } = await import('./loading.js?v=' + (DEV ? Date.now() : BUILD));
 const campaignUI = await import('./campaign-presentation.js?v=' + (DEV ? Date.now() : BUILD));
 const { createPlayTools } = await import('./play-tools.js?v=' + (DEV ? Date.now() : BUILD));
@@ -114,6 +114,10 @@ async function mapHash(file) {
 
 const $ = (id) => document.getElementById(id);
 const interfaceOptions = createInterfaceOptions();
+observeTouchViewport(() => {
+  interfaceOptions.refreshHUD();
+  wireInput.updateMinimap?.();
+});
 const shortcutHint = id => {
   const { bindings } = interfaceOptions.preferences.hotkeys;
   const chord = Object.hasOwn(bindings, id) ? bindings[id] : shortcuts.GLOBAL_SHORTCUTS.find(entry => entry.id === id)?.key;
@@ -721,8 +725,11 @@ function wireInput(canvas, x) {
     const compact = coarsePointer() && !options.classicTouch;
     const safe = compact ? getComputedStyle(wrap, '::before') : null;
     const side = safe && (options.mirrored ? safe.paddingRight : safe.paddingLeft);
-    const overdraw = options.classicTouch && document.body.classList.contains('console-overdraw')
-      ? parseFloat(getComputedStyle(wrap).getPropertyValue('--ct-reserve')) : 0;
+    const wrapStyle = getComputedStyle(wrap);
+    const reserve = options.classicTouch && document.body.classList.contains('console-overdraw')
+      ? parseFloat(wrapStyle.getPropertyValue('--ct-reserve')) : 0;
+    const hiddenBottom = coarsePointer() ? parseFloat(wrapStyle.getPropertyValue('--view-bottom')) : 0;
+    const overdraw = reserve + Math.min(hiddenBottom, Math.max(0, bounds.height - reserve - 240));
     x.openbw_set_hud_insets(compact ? Math.round(parseFloat(side) / scaleX) : 0,
       compact ? Math.round(parseFloat(safe.paddingBottom) / scaleY) : 0, Math.round(overdraw / scaleY));
     x.openbw_set_minimap_size(Math.round(interfaceOptions.minimapSize / scaleX));
@@ -847,11 +854,6 @@ function wireInput(canvas, x) {
   const layoutObserver = new ResizeObserver(invalidateLayout);
   for (const id of ['screen','card','wires','status','resources','topbar','mission-hud','mission-objectives','mission-countdown','mission-leaderboard','classic-console'])
     layoutObserver.observe($(id));
-  // Turning the phone between landscape orientations can swap the cutout
-  // side without resizing the viewport or changing its safe-area insets.
-  const rotate = () => { if (interfaceOptions.resolved.classicTouch) wireInput.resize(); };
-  window.screen.orientation?.addEventListener('change', rotate);
-  window.addEventListener('orientationchange', rotate);
   interfaceOptions.subscribe(invalidateLayout);
   $('mission-objectives').addEventListener('toggle', invalidateLayout);
   wireInput.refreshLayout = () => {

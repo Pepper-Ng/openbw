@@ -20,6 +20,55 @@ export function renderIcons(root) {
   for (const icon of root.querySelectorAll('i[data-lucide]')) setIcon(icon.parentElement, icon.dataset.lucide);
 }
 
+// Browser chrome can change the visible rectangle without resizing the layout
+// viewport. Paint to the larger extent, but keep controls in the visible part.
+export function observeTouchViewport(refresh) {
+  const touch = matchMedia('(pointer: coarse)');
+  const viewport = window.visualViewport;
+  let pending = false, last = '';
+  function sync() {
+    pending = false;
+    if (!touch.matches && !last) return;
+    // Leave pinch zoom and panning to the browser.
+    if (touch.matches && viewport && (Math.abs(viewport.scale - 1) > .01 || !viewport.width || !viewport.height)) return;
+    const visible = touch.matches && viewport;
+    const left = visible ? Math.max(0, Math.round(visible.offsetLeft)) : 0;
+    const top = visible ? Math.max(0, Math.round(visible.offsetTop)) : 0;
+    const right = visible ? left + Math.round(visible.width) : innerWidth;
+    const bottom = visible ? top + Math.round(visible.height) : innerHeight;
+    const edges = {
+      'view-left': left, 'view-top': top,
+      'view-right': Math.max(0, innerWidth - right), 'view-bottom': Math.max(0, innerHeight - bottom),
+      'paint-width': right > innerWidth ? right : 0, 'paint-height': bottom > innerHeight ? bottom : 0,
+    };
+    const key = touch.matches ? [innerWidth, innerHeight, ...Object.values(edges)].join(':') : '';
+    if (key === last) return;
+    last = key;
+    for (const [name, value] of Object.entries(edges)) {
+      if (value) document.body.style.setProperty(`--${name}`, `${value}px`);
+      else document.body.style.removeProperty(`--${name}`);
+    }
+    refresh();
+  }
+  function schedule() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(sync);
+  }
+  function restore() {
+    if (touch.matches) last = '';
+    schedule();
+  }
+  touch.addEventListener('change', restore);
+  window.addEventListener('pageshow', restore);
+  window.addEventListener('resize', schedule);
+  window.addEventListener('orientationchange', restore);
+  window.screen.orientation?.addEventListener('change', restore);
+  viewport?.addEventListener('resize', schedule);
+  viewport?.addEventListener('scroll', schedule);
+  sync();
+}
+
 export function createMouseCapture(canvas, checkbox, fullscreen, blocked) {
   const locked = () => document.pointerLockElement === canvas;
   let pending = false;

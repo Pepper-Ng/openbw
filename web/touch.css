@@ -1,7 +1,7 @@
 /* Loaded only for a coarse primary pointer. Phones and tablets share touch targets. */
 body {
-  --usable-width: calc(100dvw - var(--touch-left) - var(--touch-right));
-  --usable-height: calc(100dvh - var(--touch-top) - var(--touch-bottom));
+  --usable-width: calc(max(100dvw,var(--paint-width,0px)) - var(--touch-left) - var(--touch-right));
+  --usable-height: calc(var(--page-height) - var(--touch-top) - var(--touch-bottom));
   --deck-room: calc(100dvw - var(--minimap-edge, 112px) - var(--touch-right) - 14px);
 }
 body[data-hand="left"] { --deck-room: calc(100dvw - var(--minimap-edge, 112px) - var(--touch-left) - 14px); }
@@ -117,6 +117,12 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
   flex-wrap: wrap; max-width: calc(var(--usable-width) - 110px);
 }
 #resources { right: var(--touch-right); top: var(--touch-top); }
+@media (orientation: landscape) {
+  #resources {
+    right: max(calc(var(--view-right) + 8px), calc(env(safe-area-inset-right) * .4));
+    top: max(var(--touch-top), calc(env(safe-area-inset-right) * .23));
+  }
+}
 body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width,136px) / 2 - var(--touch-left) - 4px); }
 body.has-mission-timer #mission-countdown:not([hidden]) { top: var(--touch-top); }
 /* Keep the full tap target even when the visible controls are small. */
@@ -322,12 +328,20 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
 }
 
 @media (orientation: landscape) and (max-height: 599px) {
-  #overlay.menu-mode { padding: var(--touch-top) var(--touch-right) var(--touch-bottom) var(--touch-left); }
+  #overlay.menu-mode {
+    padding: var(--touch-top) var(--touch-right) var(--touch-bottom) var(--touch-left);
+    --menu-row-height: 50px;
+    --brand-width: 114px;
+  }
   #overlay.menu-mode .card { width: min(100%, 980px); max-width: 980px; }
-  #overlay:has(#controls[style*="block"]) #start-header { position: relative; min-height: 48px; margin: 0; }
+  #overlay:has(#controls[style*="block"]) #start-header {
+    position: relative; min-height: var(--menu-row-height); margin: 0;
+  }
+  #start-navigation { display: flex; position: relative; z-index: 1; }
   #start-header h1 { font-size: 15px; }
   #start-navigation button { width: 44px; height: 44px; padding: 0; font-size: 0; gap: 0; }
-  #play-modes { margin: -48px 52px 8px 112px; position: relative; padding: 2px; gap: 2px; }
+  #play-modes { margin: calc(-1 * var(--menu-row-height)) 52px 8px var(--brand-width);
+    position: relative; padding: 2px; gap: 2px; }
   #play-modes button { min-height: 44px; padding: 2px; flex-direction: row; font-size: 13px; }
   #campaign-setup { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.04fr); gap: 8px 12px; align-items: start; }
   #campaign-edition { grid-column: 1; grid-row: 1; }
@@ -377,14 +391,13 @@ body[data-buildings="strip"] #hud #card.building-menu .command-grid { padding-bo
   #save-status { grid-column: 1/-1; }
 }
 @media (orientation: landscape) and (max-width: 550px) {
-  #start-header h1 { max-width: 80px; }
-  #play-modes { margin-left: 79px; }
+  #overlay.menu-mode { --brand-width: 80px; }
+  #start-header #home .brand-mark { display: none !important; }
   #settings .settings-actions { grid-template-columns: repeat(2, minmax(0,1fr)); }
 }
 @media (orientation: landscape) and (max-width: 660px) {
   #play-modes button svg { display: none; }
   #play-modes button { font-size: 12px; }
-  #play-modes { margin-left: 104px; }
   #settings .control-row { padding: 0; gap: 2px; }
   #settings .control-row-label { font-size: 12px; }
 }
@@ -591,17 +604,20 @@ body .desktop-brand, #campaign-edition, #interface-options .touch-replaced { dis
 body.classic-touch #topbar {
   /* Align the button faces with the rounded corner rather than the notch. */
   --corner: env(safe-area-inset-left);
-  left: max(0px, calc(max(8px, var(--corner) * .4) - var(--tool-inset)));
-  top: max(env(safe-area-inset-top), calc(max(8px, var(--corner) * .23) - var(--tool-inset)));
+  left: max(var(--view-left), calc(max(var(--view-left) + 8px, var(--corner) * .4) - var(--tool-inset)));
+  top: max(env(safe-area-inset-top), var(--view-top), calc(max(var(--view-top) + 8px, var(--corner) * .23) - var(--tool-inset)));
 }
 body.classic-touch #wrap {
-  height: max(240px,calc(100dvh - var(--ct-reserve,0px)));
+  height: max(240px,calc(var(--page-height) - var(--ct-reserve,0px)));
 }
-body.classic-touch.console-overdraw #wrap { height: 100dvh; }
+body.classic-touch.console-overdraw #wrap { height: var(--page-height); }
 body.classic-touch.hud-hidden #wrap,
 body.classic-touch:has(#settingsbtn[aria-expanded="true"]) #wrap { --ct-reserve: 0px; }
 body.classic-touch #classic-console {
-  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  left: var(--view-left); right: var(--view-right); bottom: var(--view-bottom);
+  padding: 0 max(0px,calc(env(safe-area-inset-right) - var(--view-right)))
+    max(0px,calc(env(safe-area-inset-bottom) - var(--view-bottom)))
+    max(0px,calc(env(safe-area-inset-left) - var(--view-left)));
   height: var(--ct-height,0px); z-index: 3;
 }
 body.classic-touch #classic-console :is(#classic-info,#classic-menu,#classic-commands),
@@ -784,13 +800,19 @@ body.touch-targeting #touch-console-controls .card-heading { display: none; }
 #interface-options .option-section summary, #overlay .option-section summary { color: #cee8f7; font-weight: 550; }
 
 /* Landscape: a single fixed action bar, a category rail and one scrolling page. */
+@media (orientation: landscape), (max-width: 600px) {
+  #interface-options {
+    width: 100%; min-width: var(--paint-width,0px); height: var(--page-height); max-height: var(--page-height);
+    padding: max(var(--view-top),env(safe-area-inset-top)) max(var(--view-right),env(safe-area-inset-right))
+      max(var(--view-bottom),env(safe-area-inset-bottom)) max(var(--view-left),env(safe-area-inset-left));
+  }
+}
 @media (orientation: landscape) {
   #interface-options {
     --rail: clamp(100px, 13dvw, 158px);
     --field-font: clamp(12px, 1.5dvw, 14px);
-    inset: 0; width: 100dvw; height: 100dvh; max-width: none; max-height: none;
+    inset: 0; max-width: none;
     margin: 0; border: 0; border-radius: 0; overflow: hidden;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   #interface-options-form {
     display: grid; height: 100%; max-height: none;
@@ -906,7 +928,6 @@ body.touch-targeting #touch-console-controls .card-heading { display: none; }
   #interface-options .options-heading { padding-right: 0; }
 }
 @media (orientation: landscape) and (max-height: 599px) {
-  #play-modes { margin-left: 114px; }
   #campaign-setup { grid-template-rows: 44px 16px auto; }
   #edition-switch { grid-area: 1/1; }
   #campaign-missions { max-height: max(120px,calc(var(--usable-height) - 134px)); }

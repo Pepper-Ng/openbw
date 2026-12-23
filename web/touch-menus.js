@@ -1,7 +1,30 @@
 const $ = id => document.getElementById(id);
 
+// A browser can dispatch touchend to the gear but hit-test the subsequent
+// click against the new layout. Complete a stationary tap on its original target.
+function bindOptionsTap(button) {
+  let start;
+  const moved = point => Math.hypot(point.clientX - start.clientX, point.clientY - start.clientY) > 10;
+  button.addEventListener('touchstart', event => {
+    start = event.touches.length === 1 ? event.touches[0] : null;
+  }, {passive: true});
+  button.addEventListener('touchmove', event => {
+    if (start && (event.touches.length !== 1 || moved(event.touches[0]))) start = null;
+  }, {passive: true});
+  button.addEventListener('touchcancel', () => { start = null; });
+  button.addEventListener('touchend', event => {
+    const end = event.changedTouches[0];
+    const tap = start && !event.touches.length && start.identifier === end.identifier && !moved(end);
+    start = null;
+    if (!tap || !event.cancelable || event.defaultPrevented) return;
+    event.preventDefault();
+    button.click();
+  }, {passive: false});
+}
+
 // Reuse the real form fields so touch and mouse share validation, preview and Cancel.
 export function createTouchMenus(dialog, coarse) {
+  bindOptionsTap($('start-navigation').querySelector('[data-options-open]'));
   const narrow = matchMedia('(orientation: portrait) and (max-width: 599px)');
   const tabs = dialog.querySelector('.options-tabs');
   const panels = dialog.querySelector('.options-panels');
