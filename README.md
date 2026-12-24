@@ -95,7 +95,7 @@ Touch screens use a dedicated HUD. The menu background and battlefield fill the 
 
 Choose **Options > HUD > Landscape notch** to adjust the **In-game HUD**. **Screen edge** is the default. **Clear notch** moves the HUD away from the cutout. Command buttons stay clear of the reported cutout in both modes. Safari and installed web apps also offer an independent **Menus** setting, which defaults to **Clear notch**.
 
-In a Chrome tab on iOS, the browser fits the main menus to the screen. Starting or resuming a campaign or starting a built-in Sandbox map opens a new page that requests edge-to-edge rendering. Returning to the main menu opens a normal browser page. Local map files and multiplayer stay on the same page to preserve the file or connection.
+In Chrome on iOS, the page requests edge-to-edge rendering from the start. The background fills the browser viewport, but menu controls stay inside the visible, tappable area and clear of the notch. Starting a game or resuming a save from the menu keeps the same page and the width Chrome granted it. Returning to the menu loads a clean page with the same layout rules.
 
 Rotating the phone or changing the HUD setting does not reload the game or change its viewport request. Chrome may provide less width after a rotation. If one side is clipped after a direct landscape flip, rotate through portrait before returning to landscape.
 
@@ -300,7 +300,7 @@ The PPM output is ignored by Git. Node may print an experimental WASI warning.
 | Computer-opponent module is missing | Set all opponents to None, or build the selected bot module. |
 | HTML returned instead of WebAssembly | Check the server URL and that the requested `.wasm` file exists. |
 | Changes do not appear | Rebuild after C++ edits, then reload with the browser cache disabled or a fresh URL query string. |
-| A phone shows an empty edge or a misplaced tap after rotation | Open `?viewport-test=menu` to compare the normal menu page with the edge-to-edge game page without loading a mission. Use **Open game test** and **Return to menu test**. Check the green left edge and yellow right edge, then tap **Left** and **Right**. **Fit** shows the request, not the width granted. **Tap** shows the last press the page received. For the same readout during a mission, use `?campaign=1&viewport-debug=1`. Open the normal URL to turn it off. |
+| A phone shows an empty edge or a misplaced tap after rotation | Open `?viewport-test=menu` without loading a mission. **Open game test** moves the targets to the visible edges without a reload. **Return to menu test** loads a new page with inset controls. Check the green left edge and yellow right edge, then tap **Left** and **Right**. **Fit** shows the request, not the width granted. **Tap** shows the last press the page received. For the same readout during a mission, use `?campaign=1&viewport-debug=1`. Open the normal URL to turn it off. |
 | A listed map fails to load | Try bundled Weave or a local map file; other maps need external network access. |
 | Game stalls or stops updating | Inspect the browser console. Include the error, browser, map, selected unit, and preceding action in a bug report. |
 

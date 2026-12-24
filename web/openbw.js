@@ -113,7 +113,6 @@ async function mapHash(file) {
 }
 
 const $ = (id) => document.getElementById(id);
-const chromePage = document.documentElement.dataset.chromePage;
 const interfaceOptions = createInterfaceOptions();
 observeTouchViewport(() => {
   interfaceOptions.refreshHUD();
@@ -1556,7 +1555,7 @@ async function boot(session) {
     $('restart-sandbox').hidden = false;
     $('restart-sandbox').onclick = () => {
       if (confirm('Restart with the last saved sandbox setup? The current game will end.')) {
-        location.replace(sandboxAddress('restart'));
+        location.replace(sandboxAddress(true));
       }
     };
   }
@@ -3226,10 +3225,10 @@ const OPPONENTS = {
 const slotsBox = $('slots');
 const curMap = () => MAPS.find((m) => m.file === mapSelect.value) || MAPS[0];
 const setupKey = 'openbw-sandbox-setup';
-function sandboxAddress(action) {
+function sandboxAddress(restart = false) {
   const address = new URL(location.pathname, location.origin);
   address.searchParams.set('campaign', '0');
-  if (action) address.searchParams.set(action, '1');
+  if (restart) address.searchParams.set('restart', '1');
   if (new URLSearchParams(location.search).get('viewport-debug') === '1') address.searchParams.set('viewport-debug', '1');
   return address;
 }
@@ -3651,6 +3650,21 @@ async function exportCampaignSave(key, button, status) {
   } finally { button.disabled = false; }
 }
 
+function resumeFromMenu(mission, key) {
+  const address = campaignAddress(mission, key);
+  if (!document.documentElement.hasAttribute('data-chrome-tab')) return location.replace(address);
+  // A navigation can lose the width Chrome granted this tab. Reuse the
+  // normal mission loader, including its save validation and recovery URL.
+  $('save-library').close();
+  history.replaceState(null, '', address);
+  if ($('mission-select').value !== mission) {
+    $('campaign-edition').value = mission.startsWith('bw') ? 'bw' : 'sc';
+    $('mission-select').value = mission;
+    loadSelectedMission();
+  }
+  $('campaign-start').click();
+}
+
 async function refreshCampaignSaves(mission) {
   $('campaign-latest').hidden = true;
   $('save-management').hidden = campaignDebug;
@@ -3667,12 +3681,12 @@ async function refreshCampaignSaves(mission) {
     if (latest && latest !== autosave) {
       $('campaign-latest').hidden = false;
       $('campaign-latest').textContent = `Continue ${latest.title} · ${new Date(latest.savedAt).toLocaleString()}`;
-      $('campaign-latest').onclick = () => location.replace(campaignAddress(latest.mission, latest.key));
+      $('campaign-latest').onclick = () => resumeFromMenu(latest.mission, latest.key);
     }
     $('campaign-resume').hidden = !autosave;
     $('resume-time').textContent = autosave ? `Autosaved ${new Date(autosave.savedAt).toLocaleString()}` : '';
     $('campaign-resume').title = autosave ? `Resume ${autosave.title}` : '';
-    $('campaign-resume').onclick = () => location.replace(campaignAddress(mission, autosave.key));
+    $('campaign-resume').onclick = () => resumeFromMenu(mission, autosave.key);
     const container = $('campaign-saves');
     container.replaceChildren();
     if (!summaries.length) return;
@@ -3694,7 +3708,7 @@ async function refreshCampaignSaves(mission) {
       label.append(title, detail);
       const resume = document.createElement('button'); resume.type = 'button'; resume.title = resume.ariaLabel = `Resume ${save.title}`;
       resume.innerHTML = '<i data-lucide="play"></i>'; resume.disabled = !campaignUnlocked(save.mission);
-      resume.onclick = () => location.replace(campaignAddress(save.mission, save.key));
+      resume.onclick = () => resumeFromMenu(save.mission, save.key);
       const backup = document.createElement('button'); backup.type = 'button';
       backup.title = backup.ariaLabel = `Export ${title.textContent} · ${saveKind}`;
       resume.title = resume.ariaLabel = `Resume ${title.textContent} · ${saveKind}`;
@@ -3825,12 +3839,6 @@ $('campaign-start').onclick = async () => {
     const missionId = $('mission-select').value;
     if (!campaignSupportedMissionIds.includes(missionId)) throw new Error('Unsupported mission selection.');
     if (!campaignUnlocked(missionId)) throw new Error('Complete the preceding missions first.');
-    if (chromePage === 'menu') {
-      // A launch must not take the reload path that resumes an existing autosave.
-      const selection = campaignSelectedAsset(missionId);
-      location.replace(campaignAddress(missionId, null, true, selection.scenario));
-      return;
-    }
     const parameters = new URLSearchParams(location.search);
     let autoRevision = null;
     if (!campaignDebug) {
@@ -3949,27 +3957,14 @@ function sandboxFailure(error) {
 }
 
 $('start-game').onclick = () => {
+  $('controls').style.display = 'none';
   const file = mapSelect.value;
   const setup = currentSetup();
-  if (chromePage === 'menu') {
-    // Keep a pending launch tab-local. Only successful games update the saved setup.
-    try { sessionStorage.setItem(setupKey, JSON.stringify(setup)); }
-    catch (error) {
-      $('lobby-hint').textContent = `Could not transfer this setup to the game page: ${error.message}`;
-      return;
-    }
-    $('controls').style.display = 'none';
-    loading.stage(0, 'Opening game…');
-    location.replace(sandboxAddress('launch'));
-    return;
-  }
-  $('controls').style.display = 'none';
   const start = async session => {
     if (session.bot) {
       for (const module of new Set([session.bot.module, session.bot2?.module].filter(Boolean))) {
         const response = await fetch(`./${module}`, { method: 'HEAD' });
         if (response.status === 404 || response.status === 410) {
-          if (chromePage === 'game') throw new Error(`${module} is not installed. Choose another opponent or select None.`);
           $('controls').style.display = 'block';
           $('lobby-hint').textContent = `${module} is not installed. Choose another opponent or select None.`;
           $('lobby-hint').scrollIntoView({block:'nearest'});
@@ -4017,22 +4012,9 @@ $('start-game').onclick = () => {
   start(session).catch(sandboxFailure);
 };
 
-if ($('mode-sandbox').ariaSelected === 'true') {
-  const params = new URLSearchParams(location.search);
-  const launch = chromePage === 'game' && params.get('launch') === '1';
-  if (launch || params.get('restart') === '1') {
-    history.replaceState(null, '', sandboxAddress());
-    $('controls').style.display = 'none';
-    try {
-      if (launch) {
-        const pending = JSON.parse(sessionStorage.getItem(setupKey));
-        if (!MAPS.some(map => map.file === pending?.file)) throw new Error('The selected sandbox setup is no longer available.');
-        sessionStorage.removeItem(setupKey);
-        restoreSetup(pending);
-      }
-      queueMicrotask(() => $('start-game').click());
-    } catch (error) { sandboxFailure(error); }
-  }
+if (new URLSearchParams(location.search).get('restart') === '1' && $('mode-sandbox').ariaSelected === 'true') {
+  history.replaceState(null, '', sandboxAddress());
+  queueMicrotask(() => $('start-game').click());
 }
 
 // Load any .scx/.scm from disk (read locally, never uploaded): You on slot 0, a computer

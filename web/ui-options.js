@@ -301,7 +301,7 @@ export function createInterfaceOptions() {
     body.dataset.appearance = options.appearance;
     body.dataset.hand = options.mirrored ? 'left' : 'right';
     body.dataset.gameInset = options.gameInset;
-    body.dataset.menuInset = document.documentElement.dataset.chromePage ? 'on' : options.menuInset;
+    body.dataset.menuInset = document.documentElement.hasAttribute('data-chrome-tab') ? 'on' : options.menuInset;
     body.dataset.dialogue = options.dialogue;
     body.classList.toggle('phone', options.phone);
     $('touch-tools').hidden = !media.matches || options.quick !== 'on';

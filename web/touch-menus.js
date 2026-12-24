@@ -92,10 +92,10 @@ export function createTouchMenus(dialog, coarse) {
   choiceRow('buildDock', ['Beside map', 'Wide']);
   choiceRow('touchHud', []);
   choiceRow('gameInset', []);
-  if (document.documentElement.dataset.chromePage) {
+  if (document.documentElement.hasAttribute('data-chrome-tab')) {
     // Keep this preference out of Reset tab without overwriting its saved value.
     select('menuInset').closest('label').remove();
-    $('notch-hint').textContent = 'Chrome fits the main menu. This setting moves the in-game HUD, not the battlefield. Commands stay clear of the notch.';
+    $('notch-hint').textContent = 'Menus stay clear of the notch. This setting moves the in-game HUD, not the battlefield. Commands stay clear of the notch.';
   } else {
     choiceRow('menuInset', []);
   }

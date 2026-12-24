@@ -812,8 +812,9 @@ class BrowserUI(unittest.TestCase):
               if (change.target.matches('meta[name="viewport"]')) viewportChanges++;
           }).observe(document, {subtree:true, attributes:true, attributeFilter:['content']});
           document.addEventListener('DOMContentLoaded', () => {
+            const layoutWidth = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth').get;
             Object.defineProperty(document.documentElement, 'clientWidth', {
-              get: () => innerWidth === 776 ? 729 : innerWidth
+              get() { return innerWidth === 776 ? 729 : layoutWidth.call(this); }
             });
             const style = document.createElement('style');
             style.textContent = '@media (orientation:landscape){body{--safe-%s:47px;--safe-bottom:21px}}';
@@ -831,14 +832,14 @@ class BrowserUI(unittest.TestCase):
         gear = page.locator("#start-navigation button")
         dialog = page.locator("#interface-options")
         edition = page.locator("#edition-switch")
-        expect(readout).to_contain_text("Window 729  Fit auto")
+        expect(readout).to_contain_text("Window 729  Fit cover")
         menu_id = page.evaluate("documentId")
-        self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 12)
+        self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 59)
         self.assertEqual(page.evaluate("viewportChanges"), 0)
         page.tap("#campaign-start")
         page.wait_for_selector("#briefing-begin", timeout=20000)
         game_id = page.evaluate("documentId")
-        self.assertNotEqual(game_id, menu_id)
+        self.assertEqual(game_id, menu_id)
         expect(readout).to_contain_text("Window 729  Fit cover")
         page.tap("#briefing-begin")
         page.wait_for_function("window.__bw?.x.openbw_frame()>4")
@@ -906,8 +907,8 @@ class BrowserUI(unittest.TestCase):
         self.assertNotEqual(page.evaluate("documentId"), game_id)
         for width in (776, 729):
             page.set_viewport_size({"width": width, "height": 330})
-            expect(readout).to_contain_text(f"Layout 729  Window {width}  Fit auto")
-            self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 12)
+            expect(readout).to_contain_text(f"Layout 729  Window {width}  Fit cover")
+            self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 59)
             self.assertEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 717)
             self.assertEqual(page.locator("#campaign-launch").evaluate("el => el.getBoundingClientRect().right"), 717)
             self.assert_touch_targets(page, "#start-navigation button,#play-modes button,#edition-switch button")
@@ -918,14 +919,18 @@ class BrowserUI(unittest.TestCase):
                 page.tap("#options-cancel")
         self.assertEqual(page.evaluate("viewportChanges"), 0)
         # Returning to the same mission must still distinguish Start from Resume.
+        menu_id = page.evaluate("documentId")
         page.tap("#campaign-start")
         page.wait_for_selector("#briefing-begin", timeout=20000)
+        self.assertEqual(page.evaluate("documentId"), menu_id)
         expect(readout).to_contain_text("Fit cover")
         page.tap("#briefing-return")
         expect(gear).to_be_visible()
-        expect(readout).to_contain_text("Fit auto")
+        expect(readout).to_contain_text("Fit cover")
+        menu_id = page.evaluate("documentId")
         page.tap("#campaign-resume")
         expect(page.locator("#save-status")).to_contain_text("restored", timeout=20000)
+        self.assertEqual(page.evaluate("documentId"), menu_id)
         expect(readout).to_contain_text("Fit cover")
         expect(page.locator("#pausebtn")).to_have_attribute("aria-label", "Resume")
 
@@ -966,12 +971,13 @@ class BrowserUI(unittest.TestCase):
         gear = page.locator("#start-navigation button")
         for standalone in (False, True):
             expect(gear).to_be_visible()
-            self.assertEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"), 12)
+            self.assertEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"),
+                             12 if standalone else 59)
             self.assertEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 717)
             page.touchscreen.tap(714, 33)
             page.tap("#tab-hud")
             expect(page.locator('meta[name="viewport"]')).to_have_attribute(
-                "content", "width=device-width, initial-scale=1" + (", viewport-fit=cover" if standalone else ""))
+                "content", "width=device-width, initial-scale=1, viewport-fit=cover")
             menu = page.locator('[data-setting="menuInset"]')
             game = page.locator('[data-setting="gameInset"]')
             expect(game).to_be_visible()
@@ -994,14 +1000,14 @@ class BrowserUI(unittest.TestCase):
         self.emulate_iphone_chrome(page, "left")
         page.goto(BASE + "?campaign=0&viewport-debug=1")
         readout = page.locator("#viewport-readout")
-        expect(readout).to_contain_text("Fit auto")
+        expect(readout).to_contain_text("Fit cover")
         menu_id = page.evaluate("documentId")
         page.tap("#practice-options summary")
         page.select_option("#solo-position", "1")
         page.check("#practice-resources")
         page.tap("#start-game")
         page.wait_for_selector("body.playing")
-        self.assertNotEqual(page.evaluate("documentId"), menu_id)
+        self.assertEqual(page.evaluate("documentId"), menu_id)
         expect(readout).to_contain_text("Fit cover")
         expect(page.locator("#resources")).to_contain_text("2000")
         expect(page.locator("#solo-position")).to_have_value("1")
@@ -1019,19 +1025,108 @@ class BrowserUI(unittest.TestCase):
         page.tap("#opt-resign")
         page.tap("#go-new")
         expect(page.locator("#start-game")).to_be_visible()
-        expect(readout).to_contain_text("Fit auto")
+        expect(readout).to_contain_text("Fit cover")
         expect(page.locator("#solo-position")).to_have_value("1")
+
+    def test_landscape_chrome_safe_menu(self):
+        page = self.open_page(844, 330, True, menuInset="off")
+        self.emulate_iphone_chrome(page, "left")
+        page.goto(BASE + "?campaign=1&viewport-debug=1")
+        readout = page.locator("#viewport-readout")
+        gear = page.locator("#start-navigation button")
+        expect(gear).to_be_visible()
+        # The full layout can survive after Chrome narrows only the visible window.
+        for width, offset, left, right in [(844, 0, 59, 785), (750, 0, 59, 738),
+                                           (750, 47, 59, 785), (844, 0, 59, 785)]:
+            page.evaluate("""([width, offset]) => {
+              document.body.style.setProperty('--safe-right', '47px');
+              Object.defineProperties(visualViewport, {
+                width: {value:width, configurable:true}, offsetLeft: {value:offset, configurable:true}
+              });
+              visualViewport.dispatchEvent(new Event('resize'));
+            }""", [width, offset])
+            expect(readout).to_contain_text(f"Visible {width} @{offset}")
+            expect(readout).to_contain_text("Safe 47/47")
+            self.assertEqual(page.locator("#overlay").evaluate("el => el.getBoundingClientRect().width"), 844)
+            for mode, panel in [("sandbox", "#map-row"), ("multiplayer", "#mp-setup"),
+                                ("campaign", "#edition-switch")]:
+                page.tap("#mode-" + mode)
+                self.assertEqual(page.locator(panel).evaluate("el => el.getBoundingClientRect().left"), left)
+                self.assertEqual(gear.evaluate("el => el.getBoundingClientRect().right"), right)
+            self.assertAlmostEqual(page.locator("#campaign-launch").evaluate("el => el.getBoundingClientRect().right"),
+                                   right, delta=0.5)
+            page.touchscreen.tap(right - 2, 33)
+            expect(page.locator("#interface-options")).to_be_visible()
+            self.assertLessEqual(page.locator("#options-apply").evaluate("el => el.getBoundingClientRect().right"),
+                                 min(844 - 47, offset + width))
+            page.tap("#options-cancel")
+        self.assertEqual(page.evaluate("viewportChanges"), 0)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_landscape_chrome_full_launch(self):
+        page = self.open_page(844, 330, True, touchHud="classic", menuInset="off", gameInset="off", tips="off")
+        self.emulate_iphone_chrome(page, "left")
+        page.goto(BASE + "?campaign=1&viewport-debug=1")
+        readout = page.locator("#viewport-readout")
+        gear = page.locator("#start-navigation button")
+        edition = page.locator("#edition-switch")
+        expect(gear).to_be_visible()
+        self.assertEqual(edition.bounding_box()["x"], 59)
+        self.assertEqual(gear.bounding_box()["x"], 788)
+        initial = page.evaluate("documentId")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin", timeout=20000)
+        page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        self.assertEqual(page.evaluate("documentId"), initial)
+        expect(readout).to_contain_text("Field 0–844  View 0/0")
+        expect(page.locator("#classic-frame")).to_have_attribute("width", "844")
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        grid = page.locator("#card .command-grid")
+        expect(grid).to_be_visible()
+        self.assertEqual(grid.evaluate("el => el.getBoundingClientRect().right"), 837)
+
+        # iPhone Chrome can keep an 844px layout while exposing only 750px.
+        page.evaluate("""() => {
+          Object.defineProperty(window, 'innerWidth', {value:750});
+          Object.defineProperty(visualViewport, 'width', {value:750});
+          window.dispatchEvent(new Event('resize'));
+        }""")
+        expect(readout).to_contain_text("Layout 844  Window 750  Fit cover")
+        expect(page.locator("#classic-frame")).to_have_attribute("width", "750")
+        self.assertEqual(grid.evaluate("el => el.getBoundingClientRect().right"), 743)
+        page.tap("#settingsbtn")
+        page.tap("#menu-save")
+        page.fill("#save-name", "Width check")
+        page.tap("#save-game")
+        expect(page.locator("#save-status")).to_contain_text("Saved to slot")
+        page.tap("#campaign-menu")
+        expect(page.locator("#manage-saves")).to_be_visible()
+        self.assertEqual(edition.bounding_box()["x"], 59)
+        self.assertEqual(gear.bounding_box()["x"], 788)
+        returned = page.evaluate("documentId")
+        self.assertNotEqual(returned, initial)
+        page.tap("#manage-saves")
+        page.locator('button[aria-label*="Resume Width check"]').tap()
+        expect(page.locator("#save-library")).to_be_hidden()
+        expect(page.locator("#save-status")).to_contain_text("restored", timeout=20000)
+        self.assertEqual(page.evaluate("documentId"), returned)
+        expect(page.locator("#classic-frame")).to_have_attribute("width", "844")
 
     def test_landscape_chrome_viewport_trial(self):
         page = self.open_page(776, 330, True)
         self.emulate_iphone_chrome(page, "left")
         page.goto(BASE + "?viewport-test=menu")
         last_id = None
-        for mode, fit in [("menu", "auto"), ("game", "cover"), ("menu", "auto")]:
+        for mode in ("menu", "game", "menu"):
             if last_id is not None:
                 page.tap("#viewport-switch")
-            expect(page.locator("#viewport-readout")).to_contain_text(f"Fit {fit}")
-            self.assertNotEqual(page.evaluate("documentId"), last_id)
+            expect(page.locator("#viewport-test strong")).to_have_text(mode.title() + " test")
+            expect(page.locator("#viewport-readout")).to_contain_text("Fit cover")
+            if mode == "game":
+                self.assertEqual(page.evaluate("documentId"), last_id)
+            else:
+                self.assertNotEqual(page.evaluate("documentId"), last_id)
             last_id = page.evaluate("documentId")
             self.assertEqual(page.evaluate("viewportChanges"), 0)
             self.assertEqual(page.locator('meta[name="viewport"]').count(), 1)
@@ -1041,8 +1136,9 @@ class BrowserUI(unittest.TestCase):
                 button = page.locator("#viewport-" + edge.lower())
                 button.tap()
                 expect(page.locator("#viewport-readout")).to_contain_text(" " + edge)
-            bound = page.locator("#viewport-right").evaluate("el => el.getBoundingClientRect().right")
-            self.assertEqual(bound, 725 if mode == "menu" else 772)
+            left = page.locator("#viewport-left").evaluate("el => el.getBoundingClientRect().left")
+            right = page.locator("#viewport-right").evaluate("el => el.getBoundingClientRect().right")
+            self.assertEqual((left, right), (59, 717) if mode == "menu" else (4, 772))
             if mode == "game":
                 page.set_viewport_size({"width": 390, "height": 844})
                 expect(page.locator("#viewport-readout")).to_contain_text("Window 390  Fit cover")

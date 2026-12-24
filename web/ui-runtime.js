@@ -69,11 +69,9 @@ export function observeTouchViewport(refresh) {
     const safe = ['left', 'right', 'top', 'bottom'].map(side => parseFloat(style.getPropertyValue(`--safe-${side}`)));
     const angle = screen.orientation?.angle || window.orientation ||
       ({'landscape-primary': 90, 'landscape-secondary': 270}[screen.orientation?.type] ?? 0);
-    // Native-fit menus already exclude the cutout, even when Chrome still
-    // reports a nonzero safe area. Do not add that space a second time.
-    const [outsideLeft, outsideRight] = !touch.matches || !landscape.matches ? [0, 0]
-      : root.dataset.chromePage === 'menu' ? [safe[0], safe[1]]
-      : browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle);
+    const [outsideLeft, outsideRight] = touch.matches && landscape.matches
+      ? browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle)
+      : [0, 0];
     const edges = {
       'outside-left': outsideLeft, 'outside-right': outsideRight,
       'view-left': left, 'view-top': top, 'menu-right': menuRight,
@@ -120,21 +118,32 @@ export function observeTouchViewport(refresh) {
   if (document.readyState === 'complete') settle();
 }
 
-// Exercise real document navigations without starting the engine or touching saves.
+// Match the game's in-place start and fresh menu return without loading a mission.
 export function showViewportTest() {
-  const game = document.documentElement.dataset.viewportTest === 'game';
-  document.title = `Viewport test: ${game ? 'Game' : 'Menu'}`;
+  const root = document.documentElement;
   const controls = document.createElement('nav');
   controls.id = 'viewport-test';
   controls.innerHTML = `
-    <strong>${game ? 'Game' : 'Menu'} test</strong>
+    <strong></strong>
     <button type="button" id="viewport-left">Left</button>
     <button type="button" id="viewport-right">Right</button>
-    <button type="button" id="viewport-switch">${game ? 'Return to menu test' : 'Open game test'}</button>
+    <button type="button" id="viewport-switch"></button>
     <a href="?campaign=1">Exit test</a>`;
   document.body.append(controls);
-  document.getElementById('viewport-switch').onclick = () =>
-    location.replace(`?viewport-test=${game ? 'menu' : 'game'}`);
+  const button = document.getElementById('viewport-switch');
+  function render() {
+    const game = root.dataset.viewportTest === 'game';
+    document.title = `Viewport test: ${game ? 'Game' : 'Menu'}`;
+    controls.querySelector('strong').textContent = game ? 'Game test' : 'Menu test';
+    button.textContent = game ? 'Return to menu test' : 'Open game test';
+  }
+  button.onclick = () => {
+    if (root.dataset.viewportTest === 'game') return location.replace('?viewport-test=menu');
+    history.replaceState(null, '', '?viewport-test=game');
+    root.dataset.viewportTest = 'game';
+    render();
+  };
+  render();
   observeTouchViewport(() => {});
 }
 

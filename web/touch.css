@@ -119,6 +119,17 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
   --touch-right: max(calc(var(--view-right) + 8px), var(--edge-right));
   --usable-width: calc(100dvw - var(--touch-left) - var(--touch-right));
 }
+/* Apply the normal menu spacing inside the intersection of the visible,
+   tappable and notch-safe areas. Keep the backdrop and battlefield full size. */
+html[data-chrome-tab] :is(#overlay, #interface-options, #settings, #mission-briefing, #gameover),
+html[data-viewport-test="menu"] #viewport-test {
+  --touch-left: calc(max(var(--view-left), var(--edge-left)) + 8px);
+  --touch-right: calc(max(var(--menu-right, 0px), var(--edge-right)) + 8px);
+}
+html[data-chrome-tab] #save-library {
+  inset-inline: var(--touch-left) var(--touch-right);
+  width: min(660px, var(--usable-width));
+}
 @media (orientation: landscape) {
   body[data-game-inset="off"] #topbar {
     /* Align the button faces with the rounded corner rather than the notch. */

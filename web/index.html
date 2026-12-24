@@ -2,27 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
-  // Decide the fit before inserting the only viewport declaration. A rotation
-  // or a HUD preference change must never change the document's fit.
   {
-    const params = new URLSearchParams(location.search);
-    const trial = params.get('viewport-test');
     const root = document.documentElement;
+    const trial = new URLSearchParams(location.search).get('viewport-test');
     if (trial === 'menu' || trial === 'game') root.dataset.viewportTest = trial;
-    const chromeTab = /\bCriOS\//.test(navigator.userAgent) && !navigator.standalone &&
-      !matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: fullscreen)').matches;
-    if (chromeTab || root.dataset.viewportTest) {
-      const mission = params.get('mission') && params.get('autostart') === '1';
-      const sandbox = params.get('campaign') === '0' &&
-        (params.get('launch') === '1' || params.get('restart') === '1');
-      root.dataset.chromePage = root.dataset.viewportTest || (mission || sandbox ? 'game' : 'menu');
-    }
-    const viewport = document.createElement('meta');
-    viewport.name = 'viewport';
-    viewport.content = 'width=device-width, initial-scale=1';
-    if (root.dataset.chromePage !== 'menu') viewport.content += ', viewport-fit=cover';
-    document.head.append(viewport);
+    if (/\bCriOS\//.test(navigator.userAgent) && !navigator.standalone &&
+        !matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches)
+      root.setAttribute('data-chrome-tab', '');
   }
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
