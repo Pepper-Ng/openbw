@@ -20,11 +20,9 @@ export function renderIcons(root) {
   for (const icon of root.querySelectorAll('i[data-lucide]')) setIcon(icon.parentElement, icon.dataset.lucide);
 }
 
-// In native fit the browser has already removed the cutout. In cover mode
-// a smaller window alone is not evidence: browser bars also consume width.
-export function browserGutters(displayWidth, pageWidth, left, right, angle, nativeFit = false) {
+// Count only exact matches. Browser bars can also reduce the page width.
+export function browserGutters(displayWidth, pageWidth, left, right, angle) {
   const missing = displayWidth - pageWidth;
-  if (nativeFit && missing >= left + right - 1) return [left, right];
   const matches = size => size > 0 && Math.abs(missing - size) <= 1;
   if (matches(left + right)) return [left, right];
   if (matches(left) && (!matches(right) || angle === 90)) return [left, 0];
@@ -32,12 +30,13 @@ export function browserGutters(displayWidth, pageWidth, left, right, angle, nati
   return [0, 0];
 }
 
-// Fixed surfaces can paint beyond the document's touchable width. Measure
-// the right margin from the painted edge, not from the smaller client width.
+// Chrome can paint beyond the last tappable column of the Campaign menu.
+// That limit is not a cutout and does not describe the visible battlefield.
 export function touchBounds(paintWidth, clientWidth, visualWidth, offsetLeft) {
   const width = Math.min(paintWidth, Math.round(visualWidth));
   const left = Math.max(0, Math.min(paintWidth - width, Math.round(offsetLeft)));
-  return {left, right: paintWidth - Math.min(clientWidth, left + width)};
+  const right = paintWidth - left - width;
+  return {left, right, menuRight: Math.max(right, paintWidth - clientWidth)};
 }
 
 export function observeTouchViewport(refresh) {
@@ -46,13 +45,15 @@ export function observeTouchViewport(refresh) {
   const landscape = matchMedia('(orientation: landscape)');
   const root = document.documentElement;
   const surface = document.getElementById('wrap');
-  const nativeFit = root.hasAttribute('data-native-fit');
-  const diagnostics = new URLSearchParams(location.search).get('viewport-debug') === '1'
+  const diagnostics = root.dataset.viewportTest || new URLSearchParams(location.search).get('viewport-debug') === '1'
     ? createViewportReadout() : null;
   let pending = false, last = '', timer;
   function sync() {
     pending = false;
-    if (!touch.matches && !last) return;
+    if (!touch.matches && !last) {
+      diagnostics?.();
+      return;
+    }
     // A browser can fit a page at less than 1x. Leave user zoom alone.
     if (touch.matches && viewport && (viewport.scale > 1.01 || !viewport.width || !viewport.height)) {
       diagnostics?.();
@@ -60,7 +61,7 @@ export function observeTouchViewport(refresh) {
     }
     const visible = touch.matches && viewport;
     const paintWidth = surface.clientWidth;
-    const {left, right} = touchBounds(paintWidth, root.clientWidth,
+    const {left, right, menuRight} = touchBounds(paintWidth, root.clientWidth,
       visible ? visible.width : paintWidth, visible ? visible.offsetLeft : 0);
     const height = visible ? Math.round(visible.height) : innerHeight;
     const top = visible ? Math.max(0, Math.min(innerHeight - height, Math.round(visible.offsetTop))) : 0;
@@ -68,13 +69,14 @@ export function observeTouchViewport(refresh) {
     const safe = ['left', 'right', 'top', 'bottom'].map(side => parseFloat(style.getPropertyValue(`--safe-${side}`)));
     const angle = screen.orientation?.angle || window.orientation ||
       ({'landscape-primary': 90, 'landscape-secondary': 270}[screen.orientation?.type] ?? 0);
-    const [outsideLeft, outsideRight] = touch.matches && landscape.matches
-      ? browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle,
-        nativeFit && paintWidth === root.clientWidth)
-      : [0, 0];
+    // Native-fit menus already exclude the cutout, even when Chrome still
+    // reports a nonzero safe area. Do not add that space a second time.
+    const [outsideLeft, outsideRight] = !touch.matches || !landscape.matches ? [0, 0]
+      : root.dataset.chromePage === 'menu' ? [safe[0], safe[1]]
+      : browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle);
     const edges = {
       'outside-left': outsideLeft, 'outside-right': outsideRight,
-      'view-left': left, 'view-top': top,
+      'view-left': left, 'view-top': top, 'menu-right': menuRight,
       'view-right': right, 'view-bottom': Math.max(0, innerHeight - height - top),
       'paint-height': height > innerHeight ? height : 0,
     };
@@ -118,6 +120,24 @@ export function observeTouchViewport(refresh) {
   if (document.readyState === 'complete') settle();
 }
 
+// Exercise real document navigations without starting the engine or touching saves.
+export function showViewportTest() {
+  const game = document.documentElement.dataset.viewportTest === 'game';
+  document.title = `Viewport test: ${game ? 'Game' : 'Menu'}`;
+  const controls = document.createElement('nav');
+  controls.id = 'viewport-test';
+  controls.innerHTML = `
+    <strong>${game ? 'Game' : 'Menu'} test</strong>
+    <button type="button" id="viewport-left">Left</button>
+    <button type="button" id="viewport-right">Right</button>
+    <button type="button" id="viewport-switch">${game ? 'Return to menu test' : 'Open game test'}</button>
+    <a href="?campaign=1">Exit test</a>`;
+  document.body.append(controls);
+  document.getElementById('viewport-switch').onclick = () =>
+    location.replace(`?viewport-test=${game ? 'menu' : 'game'}`);
+  observeTouchViewport(() => {});
+}
+
 // Opt-in, on-device geometry for browser-specific layout and touch reports.
 function createViewportReadout() {
   const panel = document.createElement('div');
@@ -133,11 +153,14 @@ function createViewportReadout() {
     const fit = document.querySelector('meta[name="viewport"]').content.includes('viewport-fit=cover') ? 'cover' : 'auto';
     panel.textContent = `Screen ${screen.width}×${screen.height}  Layout ${document.documentElement.clientWidth}  Window ${innerWidth}  Fit ${fit}\n` +
       `Visible ${v ? `${Math.round(v.width)} @${Math.round(v.offsetLeft)} ×${v.scale.toFixed(2)}` : 'n/a'}  Safe ${pair('safe')}  Outside ${pair('outside')}\n` +
-      `${menu ? 'Gear' : 'Field'} ${Math.round(rect.left)}–${Math.round(rect.right)}  View ${pair('view')} ${menu ? tap : ''}`;
+      `${menu ? 'Gear' : 'Field'} ${Math.round(rect.left)}–${Math.round(rect.right)}  View ${pair('view')}  Menu R ${parseFloat(style.getPropertyValue('--menu-right')) || 0}\n` +
+      `Angle ${document.body.dataset.viewportAngle ?? screen.orientation?.angle ?? 'n/a'}  Scroll ${Math.round(window.scrollX)}  ${tap}`;
   };
   document.addEventListener('pointerdown', event => {
-    if (!document.querySelector('#overlay').getClientRects().length) return;
-    tap = `Tap ${Math.round(event.clientX)} ${event.target.closest('#start-navigation') ? 'gear' : 'other'}`;
+    const edge = event.target.closest('#viewport-left, #viewport-right');
+    const target = edge ? edge.textContent : event.target.closest('#start-navigation') ? 'gear' :
+      event.target.closest('#card button') ? 'command' : 'other';
+    tap = `Tap ${Math.round(event.clientX)} ${target}`;
     show();
   }, {capture: true, passive: true});
   const observer = new ResizeObserver(show);

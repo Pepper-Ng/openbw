@@ -24,7 +24,7 @@ function bindOptionsTap(button) {
 }
 
 // Reuse the real form fields so touch and mouse share validation, preview and Cancel.
-export function createTouchMenus(dialog, coarse, nativeFit) {
+export function createTouchMenus(dialog, coarse) {
   bindOptionsTap($('start-navigation').querySelector('[data-options-open]'));
   // Share a single layout row and hit-test surface instead of overlapping
   // the header and the tabs with a negative margin on landscape phones.
@@ -91,12 +91,12 @@ export function createTouchMenus(dialog, coarse, nativeFit) {
   choiceRow('hand', []);
   choiceRow('buildDock', ['Beside map', 'Wide']);
   choiceRow('touchHud', []);
-  if (nativeFit) {
-    // Reset tab only resets fields in the form. Keep the saved choices for app mode.
-    for (const key of ['gameInset', 'menuInset']) select(key).closest('label').remove();
-    $('notch-hint').textContent = 'Chrome manages the space around the notch for both menus and gameplay in this tab.';
+  choiceRow('gameInset', []);
+  if (document.documentElement.dataset.chromePage) {
+    // Keep this preference out of Reset tab without overwriting its saved value.
+    select('menuInset').closest('label').remove();
+    $('notch-hint').textContent = 'Chrome fits the main menu. This setting moves the in-game HUD, not the battlefield. Commands stay clear of the notch.';
   } else {
-    choiceRow('gameInset', []);
     choiceRow('menuInset', []);
   }
   choiceRow('consoleButtons', []);

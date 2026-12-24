@@ -303,6 +303,22 @@ summary { cursor: pointer; }
   pointer-events: none; white-space: pre; background: #08121df2; color: #dcf5ff;
   font: clamp(9px,2vw,12px)/1.4 monospace; padding: 5px 8px; border-radius: 5px;
 }
+html[data-viewport-test] #overlay { display: none; }
+html[data-viewport-test] #screen {
+  background: repeating-linear-gradient(90deg, #193243 0 1px, #102331 1px 20px);
+  box-shadow: inset 4px 0 #63e7bc, inset -4px 0 #fac562;
+}
+#viewport-test {
+  position: fixed; bottom: max(16px,env(safe-area-inset-bottom)); left: 0; right: 0;
+  display: flex; align-items: center; justify-content: center; gap: 16px;
+}
+#viewport-test strong { position: fixed; top: max(22px,calc(env(safe-area-inset-top) + 10px)); }
+#viewport-test button, #viewport-test a { min-height: 44px; min-width: 44px; }
+#viewport-test a { display: grid; place-items: center; }
+#viewport-test :is(#viewport-left,#viewport-right) { position: fixed; top: max(12px,env(safe-area-inset-top)); }
+#viewport-left { left: 4px; }
+#viewport-right { right: 4px; }
+html[data-viewport-test="menu"] #viewport-right { right: calc(var(--menu-right,0px) + 4px); }
 #play-metrics { right: max(8px, env(safe-area-inset-right)); top: var(--resources-bottom, 52px);
   color: #edf9ff; background: #071722d9; border-radius: 5px; pointer-events: none;
   font: 12px/1.5 monospace; padding: 4px 8px; max-width: 50vw; text-align: right; }

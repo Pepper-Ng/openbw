@@ -241,8 +241,7 @@ export function createInterfaceOptions() {
   const form = $('interface-options-form');
   const status = $('interface-options-status');
   const media = matchMedia('(pointer: coarse)');
-  const nativeFit = document.documentElement.hasAttribute('data-native-fit');
-  const touchMenus = createTouchMenus(dialog, media, nativeFit);
+  const touchMenus = createTouchMenus(dialog, media);
   const compact = matchMedia('(max-width: 600px), (pointer: coarse) and (max-height: 600px)');
   const listeners = new Set();
   let saved, current, previousFocus, hooks = {}, lastObjectives, missionActive = false;
@@ -291,10 +290,6 @@ export function createInterfaceOptions() {
   const apply = () => {
     activeOptions = resolveUIOptions(current, media.matches, innerWidth, innerHeight);
     const options = activeOptions;
-    if (nativeFit) {
-      options.gameInset = 'on';
-      options.menuInset = 'on';
-    }
     const body = document.body;
     for (const button of form.querySelectorAll('[data-tap-profile]'))
       button.ariaPressed = String(Object.entries(tapProfiles[button.dataset.tapProfile]).every(([key,value]) => options[key] === value));
@@ -306,7 +301,7 @@ export function createInterfaceOptions() {
     body.dataset.appearance = options.appearance;
     body.dataset.hand = options.mirrored ? 'left' : 'right';
     body.dataset.gameInset = options.gameInset;
-    body.dataset.menuInset = options.menuInset;
+    body.dataset.menuInset = document.documentElement.dataset.chromePage ? 'on' : options.menuInset;
     body.dataset.dialogue = options.dialogue;
     body.classList.toggle('phone', options.phone);
     $('touch-tools').hidden = !media.matches || options.quick !== 'on';

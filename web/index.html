@@ -3,16 +3,25 @@
 <head>
 <meta charset="utf-8">
 <script>
-  // iOS Chrome can expand the painted area without expanding the touch area.
-  // Give the browser one viewport declaration, already in its final form.
+  // Decide the fit before inserting the only viewport declaration. A rotation
+  // or a HUD preference change must never change the document's fit.
   {
+    const params = new URLSearchParams(location.search);
+    const trial = params.get('viewport-test');
+    const root = document.documentElement;
+    if (trial === 'menu' || trial === 'game') root.dataset.viewportTest = trial;
     const chromeTab = /\bCriOS\//.test(navigator.userAgent) && !navigator.standalone &&
       !matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: fullscreen)').matches;
+    if (chromeTab || root.dataset.viewportTest) {
+      const mission = params.get('mission') && params.get('autostart') === '1';
+      const sandbox = params.get('campaign') === '0' &&
+        (params.get('launch') === '1' || params.get('restart') === '1');
+      root.dataset.chromePage = root.dataset.viewportTest || (mission || sandbox ? 'game' : 'menu');
+    }
     const viewport = document.createElement('meta');
     viewport.name = 'viewport';
     viewport.content = 'width=device-width, initial-scale=1';
-    if (chromeTab) document.documentElement.setAttribute('data-native-fit', '');
-    else viewport.content += ', viewport-fit=cover';
+    if (root.dataset.chromePage !== 'menu') viewport.content += ', viewport-fit=cover';
     document.head.append(viewport);
   }
 </script>
@@ -1541,7 +1550,7 @@
             <h4 class="preference-heading">Landscape notch</h4>
             <label>In-game HUD<select data-preference="gameInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
             <label>Menus<select data-preference="menuInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
-            <p id="notch-hint">Screen edge uses the full width. Command buttons always stay clear of the notch.</p>
+            <p id="notch-hint">Screen edge uses the width your browser provides. Command buttons stay clear of the notch.</p>
             <div id="touch-console-options" hidden>
               <label>Command buttons<select data-preference="consoleButtons"><option value="icons">Classic icons</option><option value="actions">Actions labels</option></select></label>
               <label>Unit portraits<select data-preference="touchPortrait"><option value="hidden">Hidden</option><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars</option></select></label>
@@ -1634,7 +1643,13 @@
 <script type="module">
   const build = '__BUILD__';
   const dev = build.startsWith('__') || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  import('./openbw.js?v=' + (dev ? Date.now() : build));
+  const version = dev ? Date.now() : build;
+  if (document.documentElement.dataset.viewportTest) {
+    const { showViewportTest } = await import('./ui-runtime.js?v=' + version);
+    showViewportTest();
+  } else {
+    import('./openbw.js?v=' + version);
+  }
 </script>
 </body>
 </html>

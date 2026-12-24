@@ -112,6 +112,13 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
   flex-wrap: wrap; max-width: calc(var(--usable-width) - 110px);
 }
 #resources { right: var(--touch-right); top: var(--touch-top); }
+/* Keep menu rows and dialogs inside the document's input area. The HUD
+   follows the visible viewport, not the narrower Campaign menu. */
+:is(#overlay, #interface-options, #settings, #mission-briefing, #gameover) {
+  --view-right: var(--menu-right, 0px);
+  --touch-right: max(calc(var(--view-right) + 8px), var(--edge-right));
+  --usable-width: calc(100dvw - var(--touch-left) - var(--touch-right));
+}
 @media (orientation: landscape) {
   body[data-game-inset="off"] #topbar {
     /* Align the button faces with the rounded corner rather than the notch. */
@@ -129,8 +136,6 @@ button, #card { -webkit-touch-callout: none; -webkit-user-select: none; user-sel
     --edge-left: 0px;
     --edge-right: 0px;
     --touch-left: calc(var(--view-left) + 8px);
-    --touch-right: calc(var(--view-right) + 8px);
-    --usable-width: calc(100dvw - var(--touch-left) - var(--touch-right));
   }
 }
 body.has-mission-timer #topbar { max-width: calc(50vw - var(--timer-width,136px) / 2 - var(--touch-left) - 4px); }
