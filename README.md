@@ -93,9 +93,9 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 
 Touch screens use a dedicated HUD. The menu background and battlefield fill the browser viewport. Controls adjust to the visible area when you rotate the device or the browser bars change size. Tap the gear at the top right of the main menu to open Options.
 
-Choose **Options > HUD > Landscape notch** to set **Menus** and **In-game HUD** independently. Menus default to **Clear notch**. Gameplay defaults to **Screen edge** and uses your previous Classic Touch minimap preference if you saved one. Command buttons stay clear of the cutout in both modes.
+On browsers that support edge-to-edge play, choose **Options > HUD > Landscape notch** to set **Menus** and **In-game HUD** independently. Menus default to **Clear notch**. Gameplay defaults to **Screen edge** and uses your previous Classic Touch minimap preference if you saved one. Command buttons stay clear of the cutout in both modes.
 
-In Chrome on iOS, the browser fits menus to the safe area. Only the in-game choice appears. **Screen edge** requests edge-to-edge rendering when landscape gameplay starts or resumes after rotation. **Clear notch** keeps the browser's normal fit. The game can only draw in the area Chrome provides. Safari and installed web apps retain both choices.
+In a Chrome tab on iOS, Chrome manages the notch for both menus and gameplay. It can leave a strip beside the notch. The game uses the same browser fit throughout the session so the controls stay in the area that accepts taps. The two notch settings are hidden in this tab. Resetting the HUD preserves their saved values. For edge-to-edge play, use Safari or launch the installed web app.
 
 In landscape, the mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
 

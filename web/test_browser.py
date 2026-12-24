@@ -800,26 +800,31 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator("#screen")).to_have_attribute("width", "844")
         self.assert_minimap_frame(page)
 
-    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
-    def test_landscape_cropped_return(self):
-        page = self.open_page(729, 330, True)
-        page.evaluate("""localStorage.setItem('openbw-interface-v1', JSON.stringify({
-          version: 1, options: {touchHud:'classic', gameInset:'off', menuInset:'off', tips:'off'}
-        }))""")
-        # Reported iPhone geometry: the fixed surface can grow by one inset
-        # while the document (and the region receiving touches) stays at 729.
+    def emulate_iphone_chrome(self, page, notch):
+        # Simulate the reported dimensions, not Chrome's native viewport implementation.
         page.add_init_script("""
           Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone) CriOS/145.0 Mobile'});
           Object.defineProperties(screen, {width: {value:390}, height: {value:844}});
+          window.viewportChanges = 0;
+          new MutationObserver(changes => {
+            for (const change of changes)
+              if (change.target.matches('meta[name="viewport"]')) viewportChanges++;
+          }).observe(document, {subtree:true, attributes:true, attributeFilter:['content']});
           document.addEventListener('DOMContentLoaded', () => {
             Object.defineProperty(document.documentElement, 'clientWidth', {
               get: () => innerWidth === 776 ? 729 : innerWidth
             });
             const style = document.createElement('style');
-            style.textContent = '@media (orientation:landscape){body{--safe-left:47px;--safe-right:0px;--safe-bottom:21px}}';
+            style.textContent = '@media (orientation:landscape){body{--safe-%s:47px;--safe-bottom:21px}}';
             document.head.append(style);
           });
-        """)
+        """ % notch)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_landscape_cropped_return(self):
+        page = self.open_page(729, 330, True, touchHud="classic", gameInset="off", menuInset="off",
+                              workers="pinned", tips="off")
+        self.emulate_iphone_chrome(page, "left")
         page.goto(BASE + "?campaign=1&viewport-debug=1")
         readout = page.locator("#viewport-readout")
         gear = page.locator("#start-navigation button")
@@ -827,10 +832,14 @@ class BrowserUI(unittest.TestCase):
         edition = page.locator("#edition-switch")
         expect(readout).to_contain_text("Window 729  Fit auto")
         self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 12)
+        self.assertEqual(page.evaluate("viewportChanges"), 0)
         page.tap("#campaign-start")
         page.tap("#briefing-begin")
         page.wait_for_function("window.__bw?.x.openbw_frame()>4")
-        expect(readout).to_contain_text("Fit cover")
+        expect(readout).to_contain_text("Window 729  Fit auto")
+        minimap = page.locator("#classic-minimap")
+        expect(minimap).to_be_visible()
+        self.assertEqual(minimap.evaluate("el => el.getBoundingClientRect().left"), 6)
         # Army only selects visible units. The portrait camera clamps at the map edge.
         page.tap("#touch-tools")
         page.tap("#quick-army")
@@ -840,16 +849,39 @@ class BrowserUI(unittest.TestCase):
         expect(page.locator("#classic-frame")).to_be_hidden()
         expect(readout).to_contain_text("Fit auto")
         page.set_viewport_size({"width": 729, "height": 330})
-        expect(readout).to_contain_text("Window 729  Fit cover")
+        expect(readout).to_contain_text("Window 729  Fit auto")
         expect(grid).to_be_visible()
-        for width in (729, 776):
+        # With or without the browser bar, the canvas and console use the same width.
+        for width in (729, 797, 729):
             page.set_viewport_size({"width": width, "height": 330})
-            expect(readout).to_contain_text(f"Field 0–{width}  View 0/{width - 729}")
+            expect(readout).to_contain_text(f"Field 0–{width}  View 0/0")
+            expect(readout).to_contain_text("Outside 47/0")
             expect(page.locator("#screen")).to_have_attribute("width", str(width))
-            expect(page.locator("#classic-frame")).to_have_attribute("width", "729")
-            self.assertEqual(grid.evaluate("el => el.getBoundingClientRect().right"), 722)
+            expect(page.locator("#classic-frame")).to_have_attribute("width", str(width))
+            self.assertEqual(grid.evaluate("el => el.getBoundingClientRect().right"), width - 7)
+            self.assertEqual(minimap.evaluate("el => el.getBoundingClientRect().left"), 6)
+            expect(page.locator("#play-shortcuts")).to_have_css("left", "8px")
+            self.assertEqual(page.evaluate("document.elementFromPoint(innerWidth-2, 308).id"), "classic-frame")
             self.assert_minimap_frame(page)
             self.assert_touch_targets(page, "#card button,#classic-minimap,#topbar button")
+        camera = page.evaluate("__bw.x.openbw_camera(0)")
+        minimap.tap()
+        page.wait_for_function("x => __bw.x.openbw_camera(0) !== x", arg=camera)
+
+        # Force the old paint/input mismatch too. Test the actual outermost command,
+        # not just the center of the grid. The emulated browser accepts taps past 729.
+        attack = page.locator('#card [aria-label="Attack"]')
+        for width in (729, 776):
+            page.set_viewport_size({"width": width, "height": 330})
+            expect(readout).to_contain_text(f"Layout 729  Window {width}  Fit auto")
+            right, y = attack.evaluate("""el => {
+                const r = el.getBoundingClientRect(); return [r.right, r.top + r.height / 2];
+            }""")
+            self.assertLessEqual(right, 729)
+            page.touchscreen.tap(right - 2, y)
+            page.tap('#card [aria-label="Cancel"]')
+            expect(attack).to_be_visible()
+        self.assertEqual(page.evaluate("viewportChanges"), 0)
         page.tap("#settingsbtn")
         page.tap('[data-menu-open="more"]')
         page.tap("#opt-resign")
@@ -867,20 +899,64 @@ class BrowserUI(unittest.TestCase):
                 expect(dialog).to_be_visible()
                 self.assertLessEqual(page.locator("#options-apply").evaluate("el => el.getBoundingClientRect().right"), 729)
                 page.tap("#options-cancel")
-        page.evaluate("""() => {
-          const settings = JSON.parse(localStorage.getItem('openbw-interface-v1'));
-          settings.options.menuInset = 'on';
-          localStorage.setItem('openbw-interface-v1', JSON.stringify(settings));
-        }""")
+        self.assertEqual(page.evaluate("viewportChanges"), 0)
+
+    @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
+    def test_landscape_chrome_compact_resume(self):
+        page = self.open_page(729, 330, True, hand="left", touchHud="compact", minimap=200,
+                              gameInset="on", menuInset="on", tips="off")
+        self.emulate_iphone_chrome(page, "right")
+        page.goto(BASE + "?campaign=1&viewport-debug=1")
+        page.tap("#campaign-start")
+        page.tap("#briefing-begin")
+        expect(page.locator("#save-status")).to_contain_text("Autosaved at")
+        for reload in (False, True):
+            if reload:
+                page.reload()
+                expect(page.locator("#save-status")).to_contain_text("restored")
+                expect(page.locator("#pausebtn")).to_have_attribute("aria-label", "Resume")
+                page.tap("#pausebtn")
+            readout = page.locator("#viewport-readout")
+            expect(readout).to_contain_text("Window 729  Fit auto")
+            expect(readout).to_contain_text("Outside 0/47")
+            expect(readout).to_contain_text("Field 0–729  View 0/0")
+            expect(page.locator("#resources")).to_have_css("right", "8px")
+            self.assertEqual(page.evaluate("([0,2].map(i => __bw.x.openbw_minimap_bounds(i)))"), [576, 149])
+            self.assertEqual(page.evaluate("viewportChanges"), 0)
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        page.tap('#card [aria-label="Attack"]')
+        page.tap('#card [aria-label="Cancel"]')
+
+    def test_landscape_chrome_notch_preferences(self):
+        page = self.open_page(729, 330, True)
+        page.evaluate("""localStorage.setItem('openbw-interface-v1', JSON.stringify({
+          version: 1, options: {gameInset:'on', menuInset:'off'}
+        }))""")
+        self.emulate_iphone_chrome(page, "left")
         page.reload()
-        expect(gear).to_be_visible()
-        expect(readout).to_contain_text("Outside 47/0")
-        self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 12)
-        gear.tap()
+        page.tap("#start-navigation button")
         page.tap("#tab-hud")
-        expect(page.locator('[data-setting="menuInset"]')).to_be_hidden()
+        for key in ("menuInset", "gameInset"):
+            expect(page.locator(f'[data-setting="{key}"]')).to_be_hidden()
+            expect(page.locator(f'[data-preference="{key}"]')).to_be_hidden()
         expect(page.locator("#notch-hint")).to_contain_text("Chrome")
-        page.tap("#options-cancel")
+        page.tap("#options-reset")
+        page.tap("#options-apply")
+        prefs = page.evaluate("JSON.parse(localStorage.getItem('openbw-interface-v1')).options")
+        self.assertEqual((prefs["gameInset"], prefs["menuInset"]), ("on", "off"))
+        self.assertEqual(page.evaluate("viewportChanges"), 0)
+        page.add_init_script("Object.defineProperty(navigator, 'standalone', {value:true})")
+        page.reload()
+        page.tap("#start-navigation button")
+        page.tap("#tab-hud")
+        expect(page.locator('meta[name="viewport"]')).to_have_attribute(
+            "content", "width=device-width, initial-scale=1, viewport-fit=cover")
+        for key, value in [("gameInset", "on"), ("menuInset", "off")]:
+            choice = page.locator(f'[data-setting="{key}"] [data-choice="{value}"]')
+            expect(choice).to_be_visible()
+            expect(choice).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(page.evaluate("viewportChanges"), 0)
 
     def test_landscape_command_clearance(self):
         page = self.open_page(844, 390, True, touchHud="classic")

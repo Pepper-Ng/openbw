@@ -2,14 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
-  // Chrome on iOS reads the initial fit at page load. Start with native
-  // menu bounds and request cover only when entering edge-to-edge play.
-  if (/\bCriOS\//.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) {
-    const viewport = document.querySelector('meta[name="viewport"]');
-    document.documentElement.dataset.gameViewport = viewport.content;
-    viewport.content = viewport.content.replace(', viewport-fit=cover', '');
+  // iOS Chrome can expand the painted area without expanding the touch area.
+  // Give the browser one viewport declaration, already in its final form.
+  {
+    const chromeTab = /\bCriOS\//.test(navigator.userAgent) && !navigator.standalone &&
+      !matchMedia('(display-mode: standalone)').matches && !matchMedia('(display-mode: fullscreen)').matches;
+    const viewport = document.createElement('meta');
+    viewport.name = 'viewport';
+    viewport.content = 'width=device-width, initial-scale=1';
+    if (chromeTab) document.documentElement.setAttribute('data-native-fit', '');
+    else viewport.content += ', viewport-fit=cover';
+    document.head.append(viewport);
   }
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">

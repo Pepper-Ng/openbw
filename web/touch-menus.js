@@ -24,7 +24,7 @@ function bindOptionsTap(button) {
 }
 
 // Reuse the real form fields so touch and mouse share validation, preview and Cancel.
-export function createTouchMenus(dialog, coarse) {
+export function createTouchMenus(dialog, coarse, nativeFit) {
   bindOptionsTap($('start-navigation').querySelector('[data-options-open]'));
   // Share a single layout row and hit-test surface instead of overlapping
   // the header and the tabs with a negative margin on landscape phones.
@@ -91,8 +91,14 @@ export function createTouchMenus(dialog, coarse) {
   choiceRow('hand', []);
   choiceRow('buildDock', ['Beside map', 'Wide']);
   choiceRow('touchHud', []);
-  choiceRow('gameInset', []);
-  choiceRow('menuInset', []);
+  if (nativeFit) {
+    // Reset tab only resets fields in the form. Keep the saved choices for app mode.
+    for (const key of ['gameInset', 'menuInset']) select(key).closest('label').remove();
+    $('notch-hint').textContent = 'Chrome manages the space around the notch for both menus and gameplay in this tab.';
+  } else {
+    choiceRow('gameInset', []);
+    choiceRow('menuInset', []);
+  }
   choiceRow('consoleButtons', []);
   choiceRow('consoleHeight', []);
   choiceRow('consoleVisibility', []);

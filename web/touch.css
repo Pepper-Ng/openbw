@@ -238,9 +238,9 @@ body[data-objective-button="right"]:has(#mission-hud:not([hidden]) #hud-objectiv
 body:has(#hud-objectives-dock #mission-objectives[open],#quick-panel:not([hidden]),#command-detail:not([hidden])) #mission-caption { display: none; }
 body:has(#play-shortcuts:not([hidden])) #mission-caption { top: calc(max(var(--toolbar-bottom),var(--resources-bottom)) + 48px); }
 body:has(#mission-leaderboard:not([hidden])) #mission-caption { max-width: 48vw; left: var(--touch-left); transform: none; }
-#play-shortcuts { flex-wrap: nowrap; overflow-x: auto; }
+#play-metrics { right: var(--touch-right); }
+#play-shortcuts { left: var(--touch-left); z-index: 4; flex-wrap: nowrap; overflow-x: auto; }
 #play-shortcuts button { flex: none; }
-#play-shortcuts { z-index: 4; }
 body:has(#wires canvas:nth-child(2)) #hud #card .card-heading .title::after { content: ' · ' var(--group-health, ''); color: var(--beam); }
 body:has(#settingsbtn[aria-expanded="true"]) :is(#hud-objectives-dock,#mission-caption,#hud,#play-shortcuts,#command-detail) {
   visibility: hidden;

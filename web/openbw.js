@@ -114,7 +114,7 @@ async function mapHash(file) {
 
 const $ = (id) => document.getElementById(id);
 const interfaceOptions = createInterfaceOptions();
-const settleViewport = observeTouchViewport(() => {
+observeTouchViewport(() => {
   interfaceOptions.refreshHUD();
   wireInput.updateMinimap?.();
 });
@@ -1017,7 +1017,6 @@ function wireInput(canvas, x) {
   }
   updateZoomButtons();
   document.body.classList.add('playing');
-  settleViewport();
   renderIcons(document);
 
   canvas.addEventListener('touchstart', (e) => {
@@ -2550,12 +2549,7 @@ async function boot(session) {
     wireInput.updateHUDPlacement();
   };
   let previousResolution = interfaceOptions.resolved.resolution;
-  let previousInset = interfaceOptions.resolved.gameInset;
   interfaceOptions.subscribe(options => {
-    if (options.gameInset !== previousInset) {
-      previousInset = options.gameInset;
-      settleViewport();
-    }
     classicHud.apply();
     if (options.resolution !== previousResolution) {
       previousResolution = options.resolution;
@@ -3495,7 +3489,6 @@ function selectGameMode(campaign, multiplayer = false) {
   }
   $('campaign-setup').hidden = !campaign;
   $('overlay').classList.add('menu-mode');
-  settleViewport();
   $('mp').hidden = !multiplayer;
   $('extra-slots').hidden = campaign || multiplayer || curMap().starts <= 2;
   $('map-row').hidden = $('map-info').hidden = campaign;

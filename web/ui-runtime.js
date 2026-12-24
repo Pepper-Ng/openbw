@@ -46,9 +46,7 @@ export function observeTouchViewport(refresh) {
   const landscape = matchMedia('(orientation: landscape)');
   const root = document.documentElement;
   const surface = document.getElementById('wrap');
-  const meta = document.querySelector('meta[name="viewport"]');
-  const gameViewport = root.dataset.gameViewport;
-  const menuViewport = meta.content;
+  const nativeFit = root.hasAttribute('data-native-fit');
   const diagnostics = new URLSearchParams(location.search).get('viewport-debug') === '1'
     ? createViewportReadout() : null;
   let pending = false, last = '', timer;
@@ -60,12 +58,6 @@ export function observeTouchViewport(refresh) {
       diagnostics?.();
       return;
     }
-    const cover = touch.matches && landscape.matches && document.body.classList.contains('playing') &&
-      document.body.dataset.gameInset === 'off';
-    if (gameViewport) {
-      const next = cover ? gameViewport : menuViewport;
-      if (meta.content !== next) meta.content = next;
-    }
     const visible = touch.matches && viewport;
     const paintWidth = surface.clientWidth;
     const {left, right} = touchBounds(paintWidth, root.clientWidth,
@@ -76,9 +68,9 @@ export function observeTouchViewport(refresh) {
     const safe = ['left', 'right', 'top', 'bottom'].map(side => parseFloat(style.getPropertyValue(`--safe-${side}`)));
     const angle = screen.orientation?.angle || window.orientation ||
       ({'landscape-primary': 90, 'landscape-secondary': 270}[screen.orientation?.type] ?? 0);
-    const nativeFit = !!gameViewport && !cover && paintWidth === root.clientWidth;
     const [outsideLeft, outsideRight] = touch.matches && landscape.matches
-      ? browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle, nativeFit)
+      ? browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle,
+        nativeFit && paintWidth === root.clientWidth)
       : [0, 0];
     const edges = {
       'outside-left': outsideLeft, 'outside-right': outsideRight,
@@ -86,7 +78,7 @@ export function observeTouchViewport(refresh) {
       'view-right': right, 'view-bottom': Math.max(0, innerHeight - height - top),
       'paint-height': height > innerHeight ? height : 0,
     };
-    const key = touch.matches ? [paintWidth, root.clientWidth, innerWidth, innerHeight, angle, nativeFit, ...safe, ...Object.values(edges)].join(':') : '';
+    const key = touch.matches ? [paintWidth, root.clientWidth, innerWidth, innerHeight, angle, ...safe, ...Object.values(edges)].join(':') : '';
     if (key === last) return;
     last = key;
     document.body.dataset.viewportAngle = String(angle);
@@ -124,7 +116,6 @@ export function observeTouchViewport(refresh) {
   viewport?.addEventListener('scroll', settle);
   sync();
   if (document.readyState === 'complete') settle();
-  return settle;
 }
 
 // Opt-in, on-device geometry for browser-specific layout and touch reports.
