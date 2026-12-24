@@ -206,7 +206,18 @@ if (process.argv[2] === '--test-interface') {
     assert.equal(classicHudActive({ hud: 'classic' }, coarse, width, height), false, 'Classic must not displace mobile or undersized layouts');
   assert.equal(classicHudActive({ hud: 'compact' }, false, 1440, 900), false);
   const { touchConsoleLayout } = await import('./classic-touch.js');
-  const { browserGutters } = await import('./ui-runtime.js');
+  const { browserGutters, touchBounds } = await import('./ui-runtime.js');
+  // iOS Chrome can paint the notch strip without accepting taps in the last
+  // 47 pixels. Its separate browser bar also reduces the reported width.
+  assert.deepEqual(touchBounds(729, 729, 729, 0), {left: 0, right: 0});
+  assert.deepEqual(touchBounds(776, 729, 776, 0), {left: 0, right: 47});
+  assert.deepEqual(touchBounds(776, 729, 776, 47), {left: 0, right: 47});
+  assert.deepEqual(touchBounds(729, 729, 776, 0), {left: 0, right: 0});
+  assert.deepEqual(touchBounds(844, 844, 750, 30), {left: 30, right: 64});
+  assert.deepEqual(touchBounds(844, 844, 843.984375, 47), {left: 0, right: 0});
+  assert.deepEqual(browserGutters(844, 729, 47, 0, 90, true), [47, 0]);
+  assert.deepEqual(browserGutters(844, 729, 0, 47, 270, true), [0, 47]);
+  assert.deepEqual(browserGutters(844, 776, 47, 0, 90), [0, 0]);
   assert.deepEqual(browserGutters(844, 844, 47, 47, 270), [0, 0]);
   assert.deepEqual(browserGutters(844, 797, 47, 47, 270), [0, 47]);
   assert.deepEqual(browserGutters(844, 797, 47, 47, -90), [0, 47]);

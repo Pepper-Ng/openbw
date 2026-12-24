@@ -241,6 +241,11 @@ export function createInterfaceOptions() {
   const form = $('interface-options-form');
   const status = $('interface-options-status');
   const media = matchMedia('(pointer: coarse)');
+  const nativeMenus = !!document.documentElement.dataset.gameViewport;
+  if (nativeMenus) {
+    form.querySelector('[data-preference="menuInset"]').closest('label').hidden = true;
+    $('notch-hint').textContent = 'Chrome fits menus to the safe area. Screen edge requests full width for landscape play. Commands stay clear of the notch.';
+  }
   const touchMenus = createTouchMenus(dialog, media);
   const compact = matchMedia('(max-width: 600px), (pointer: coarse) and (max-height: 600px)');
   const listeners = new Set();
@@ -301,7 +306,7 @@ export function createInterfaceOptions() {
     body.dataset.appearance = options.appearance;
     body.dataset.hand = options.mirrored ? 'left' : 'right';
     body.dataset.gameInset = options.gameInset;
-    body.dataset.menuInset = options.menuInset;
+    body.dataset.menuInset = nativeMenus ? 'on' : options.menuInset;
     body.dataset.dialogue = options.dialogue;
     body.classList.toggle('phone', options.phone);
     $('touch-tools').hidden = !media.matches || options.quick !== 'on';

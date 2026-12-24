@@ -93,7 +93,9 @@ Weave is bundled under CC BY 4.0; see [map attribution](web/maps/ATTRIBUTION.md)
 
 Touch screens use a dedicated HUD. The menu background and battlefield fill the browser viewport. Controls adjust to the visible area when you rotate the device or the browser bars change size. Tap the gear at the top right of the main menu to open Options.
 
-Choose **Options > HUD > Landscape notch** to set **Menus** and **In-game HUD** independently. Menus default to **Clear notch**. Gameplay defaults to **Screen edge** and uses your previous Classic Touch minimap preference if you saved one. The battlefield fills the space the browser provides. Command buttons stay clear of the cutout in both modes.
+Choose **Options > HUD > Landscape notch** to set **Menus** and **In-game HUD** independently. Menus default to **Clear notch**. Gameplay defaults to **Screen edge** and uses your previous Classic Touch minimap preference if you saved one. Command buttons stay clear of the cutout in both modes.
+
+In Chrome on iOS, the browser fits menus to the safe area. Only the in-game choice appears. **Screen edge** requests edge-to-edge rendering when landscape gameplay starts or resumes after rotation. **Clear notch** keeps the browser's normal fit. The game can only draw in the area Chrome provides. Safari and installed web apps retain both choices.
 
 In landscape, the mission list and launch panel sit side by side. Options fills the landscape screen and groups settings into two columns when space allows. Use the category buttons on the left to switch tabs. Reset tab, Cancel and Apply stay at the top as you scroll. In portrait, switch game modes from the bottom bar. On portrait phones, use the back arrow in Options to edit other categories before applying changes.
 
@@ -296,7 +298,7 @@ The PPM output is ignored by Git. Node may print an experimental WASI warning.
 | Computer-opponent module is missing | Set all opponents to None, or build the selected bot module. |
 | HTML returned instead of WebAssembly | Check the server URL and that the requested `.wasm` file exists. |
 | Changes do not appear | Rebuild after C++ edits, then reload with the browser cache disabled or a fresh URL query string. |
-| A phone shows an empty edge or a misplaced tap after rotation | Open `?campaign=1&viewport-debug=1`. Capture the on-screen measurements before and after rotating, then tap the gear on the returned menu. The readout stays local. Open the normal URL to turn it off. |
+| A phone shows an empty edge or a misplaced tap after rotation | Open `?campaign=1&viewport-debug=1`. Capture the measurements before and after rotating and on return to the menu. **Fit** is the requested mode, **Field** is the actual canvas, and **View** shows the margins reserved for touch input. The readout stays local. Open the normal URL to turn it off. |
 | A listed map fails to load | Try bundled Weave or a local map file; other maps need external network access. |
 | Game stalls or stops updating | Inspect the browser console. Include the error, browser, map, selected unit, and preceding action in a bug report. |
 

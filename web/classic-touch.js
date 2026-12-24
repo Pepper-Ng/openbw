@@ -167,10 +167,11 @@ export function createTouchConsole(root, art, source, clip, options) {
     const width = Math.floor(bounds.width);
     if (!width) return;
     const style = getComputedStyle(root);
+    const viewRight = parseFloat(style.getPropertyValue('--view-right'));
     const insets = {left: parseFloat(style.paddingLeft), right: parseFloat(style.paddingRight),
       bottom: parseFloat(style.paddingBottom), count: $('wires').childElementCount,
       coveredLeft: bounds.left + parseFloat(style.getPropertyValue('--outside-left') || '0'),
-      coveredRight: document.documentElement.clientWidth - bounds.right + parseFloat(style.getPropertyValue('--outside-right') || '0'),
+      coveredRight: viewRight + parseFloat(style.getPropertyValue('--outside-right') || '0'),
       angle: Number(body.dataset.viewportAngle)};
     const toolbar = $('topbar').getBoundingClientRect(), resources = $('resources').getBoundingClientRect();
     const timer = $('mission-countdown').getBoundingClientRect();
@@ -191,8 +192,7 @@ export function createTouchConsole(root, art, source, clip, options) {
     body.style.setProperty('--caption-space', `${Math.max(0, space - top - 4)}px`);
     const reserve = prefs.consoleVisibility === 'selected' ? 0 : layout.baseBridge - 10;
     body.style.setProperty('--ct-reserve', `${reserve}px`);
-    body.classList.toggle('console-overdraw', !!(layout.mapInset || layout.commandGuard) ||
-      bounds.left > 0 || bounds.right < document.documentElement.clientWidth);
+    body.classList.toggle('console-overdraw', !!(layout.mapInset || layout.commandGuard || bounds.left || viewRight));
     const key = JSON.stringify(layout);
     if (key === lastKey) return;
     lastKey = key;

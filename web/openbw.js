@@ -2550,7 +2550,12 @@ async function boot(session) {
     wireInput.updateHUDPlacement();
   };
   let previousResolution = interfaceOptions.resolved.resolution;
+  let previousInset = interfaceOptions.resolved.gameInset;
   interfaceOptions.subscribe(options => {
+    if (options.gameInset !== previousInset) {
+      previousInset = options.gameInset;
+      settleViewport();
+    }
     classicHud.apply();
     if (options.resolution !== previousResolution) {
       previousResolution = options.resolution;
@@ -3621,6 +3626,7 @@ function campaignAddress(mission, resume = null, fresh = false, variant = '') {
   const address = new URL(location.origin + location.pathname);
   address.searchParams.set('mission', mission);
   address.searchParams.set('autostart', '1');
+  if (new URLSearchParams(location.search).get('viewport-debug') === '1') address.searchParams.set('viewport-debug', '1');
   if (resume) address.searchParams.set('resume', resume);
   if (fresh) address.searchParams.set('fresh', '1');
   if (variant) address.searchParams.set('variant', resolveCampaignMission(mission, variant).scenario);

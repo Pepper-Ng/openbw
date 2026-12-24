@@ -802,68 +802,85 @@ class BrowserUI(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("OPENBW_CAMPAIGN"), "Requires prepared terran01 mission")
     def test_landscape_cropped_return(self):
-        page = self.open_page(844, 390, True)
+        page = self.open_page(729, 330, True)
         page.evaluate("""localStorage.setItem('openbw-interface-v1', JSON.stringify({
           version: 1, options: {touchHud:'classic', gameInset:'off', menuInset:'off', tips:'off'}
         }))""")
-        # Model the native web view losing one inset while reporting its old visual width.
+        # Reported iPhone geometry: the fixed surface can grow by one inset
+        # while the document (and the region receiving touches) stays at 729.
         page.add_init_script("""
-          Object.defineProperty(navigator, 'userAgent', {value: 'Mobile CriOS/136.0'});
+          Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone) CriOS/145.0 Mobile'});
           Object.defineProperties(screen, {width: {value:390}, height: {value:844}});
-          Object.defineProperty(window, 'orientation', {value:0});
-          Object.defineProperties(screen.orientation, {angle:{value:0}, type:{value:'landscape-primary'}});
-          window.coverRequests = 0;
-          window.addEventListener('load', () => {
-            const meta = document.querySelector('meta[name="viewport"]');
-            new MutationObserver(() => {
-              if (meta.content.includes('viewport-fit=cover')) coverRequests++;
-            }).observe(meta, {attributeFilter:['content']});
-          });
           document.addEventListener('DOMContentLoaded', () => {
+            Object.defineProperty(document.documentElement, 'clientWidth', {
+              get: () => innerWidth === 776 ? 729 : innerWidth
+            });
             const style = document.createElement('style');
-            style.textContent = '@media (orientation:landscape){body{--safe-left:47px;--safe-right:47px;--safe-bottom:21px}}';
+            style.textContent = '@media (orientation:landscape){body{--safe-left:47px;--safe-right:0px;--safe-bottom:21px}}';
             document.head.append(style);
-          });
-          Object.defineProperties(visualViewport, {
-            width: {get:() => innerWidth === 797 ? 844 : innerWidth},
-            scale: {get:() => innerWidth === 797 ? 797/844 : 1}
           });
         """)
         page.goto(BASE + "?campaign=1&viewport-debug=1")
-        page.wait_for_function("window.coverRequests === 1")
+        readout = page.locator("#viewport-readout")
+        gear = page.locator("#start-navigation button")
+        dialog = page.locator("#interface-options")
+        edition = page.locator("#edition-switch")
+        expect(readout).to_contain_text("Window 729  Fit auto")
+        self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 12)
         page.tap("#campaign-start")
         page.tap("#briefing-begin")
         page.wait_for_function("window.__bw?.x.openbw_frame()>4")
+        expect(readout).to_contain_text("Fit cover")
+        # Army only selects visible units. The portrait camera clamps at the map edge.
+        page.tap("#touch-tools")
+        page.tap("#quick-army")
+        grid = page.locator("#card .command-grid")
+        expect(grid).to_be_visible()
         page.set_viewport_size({"width": 390, "height": 844})
         expect(page.locator("#classic-frame")).to_be_hidden()
-        page.set_viewport_size({"width": 797, "height": 330})
-        page.wait_for_function("window.coverRequests === 2 && __bw.x.openbw_framebuffer_width() === 797")
-        expect(page.locator("#classic-frame")).to_have_attribute("width", "797")
-        self.assertEqual(page.locator("#screen").evaluate("el => el.getBoundingClientRect().left"), 0)
-        self.assertEqual(page.locator("#classic-minimap").evaluate("el => el.getBoundingClientRect().left"), 6)
-        self.assert_minimap_frame(page)
+        expect(readout).to_contain_text("Fit auto")
+        page.set_viewport_size({"width": 729, "height": 330})
+        expect(readout).to_contain_text("Window 729  Fit cover")
+        expect(grid).to_be_visible()
+        for width in (729, 776):
+            page.set_viewport_size({"width": width, "height": 330})
+            expect(readout).to_contain_text(f"Field 0–{width}  View 0/{width - 729}")
+            expect(page.locator("#screen")).to_have_attribute("width", str(width))
+            expect(page.locator("#classic-frame")).to_have_attribute("width", "729")
+            self.assertEqual(grid.evaluate("el => el.getBoundingClientRect().right"), 722)
+            self.assert_minimap_frame(page)
+            self.assert_touch_targets(page, "#card button,#classic-minimap,#topbar button")
         page.tap("#settingsbtn")
         page.tap('[data-menu-open="more"]')
         page.tap("#opt-resign")
         page.tap("#opt-resign")
         page.tap("#go-new")
-        gear = page.locator("#start-navigation button")
         expect(gear).to_be_visible()
-        expect(page.locator("#viewport-readout")).to_contain_text("Outside 47/0")
-        self.assertEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"), 12)
-        self.assertEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 785)
-        self.assert_touch_targets(page, "#start-navigation button,#play-modes button")
-        # Tap the drawn icon, without Playwright scrolling the target into view.
-        page.touchscreen.tap(763, 33)
-        expect(page.locator("#interface-options")).to_be_visible()
+        for width, margin in [(776, 51), (729, 12)]:
+            page.set_viewport_size({"width": width, "height": 330})
+            expect(readout).to_contain_text(f"Layout 729  Window {width}  Fit auto")
+            self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), margin)
+            self.assertEqual(gear.evaluate("el => el.getBoundingClientRect().right"), 717)
+            self.assert_touch_targets(page, "#start-navigation button,#play-modes button,#edition-switch button")
+            for x in (676, 695, 714):
+                page.touchscreen.tap(x, 33)
+                expect(dialog).to_be_visible()
+                self.assertLessEqual(page.locator("#options-apply").evaluate("el => el.getBoundingClientRect().right"), 729)
+                page.tap("#options-cancel")
+        page.evaluate("""() => {
+          const settings = JSON.parse(localStorage.getItem('openbw-interface-v1'));
+          settings.options.menuInset = 'on';
+          localStorage.setItem('openbw-interface-v1', JSON.stringify(settings));
+        }""")
+        page.reload()
+        expect(gear).to_be_visible()
+        expect(readout).to_contain_text("Outside 47/0")
+        self.assertEqual(edition.evaluate("el => el.getBoundingClientRect().left"), 12)
+        gear.tap()
         page.tap("#tab-hud")
-        page.tap('[data-setting="menuInset"] [data-choice="on"]')
-        page.tap("#options-apply")
-        self.assertEqual(page.locator("#edition-switch").evaluate("el => el.getBoundingClientRect().left"), 12)
-        self.assertEqual(page.evaluate("window.coverRequests"), 1)
-        page.set_viewport_size({"width": 844, "height": 390})
-        page.wait_for_function("document.querySelector('#edition-switch').getBoundingClientRect().left === 51")
-        self.assert_touch_targets(page, "#start-navigation button,#play-modes button")
+        expect(page.locator('[data-setting="menuInset"]')).to_be_hidden()
+        expect(page.locator("#notch-hint")).to_contain_text("Chrome")
+        page.tap("#options-cancel")
 
     def test_landscape_command_clearance(self):
         page = self.open_page(844, 390, True, touchHud="classic")

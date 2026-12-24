@@ -16,7 +16,8 @@ function bindOptionsTap(button) {
     const end = event.changedTouches[0];
     const tap = start && !event.touches.length && start.identifier === end.identifier && !moved(end);
     start = null;
-    if (!tap || !event.cancelable || event.defaultPrevented) return;
+    if (!tap || !event.cancelable || event.defaultPrevented ||
+        button.contains(document.elementFromPoint(end.clientX, end.clientY))) return;
     event.preventDefault();
     button.click();
   }, {passive: false});

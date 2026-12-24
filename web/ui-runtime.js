@@ -20,11 +20,11 @@ export function renderIcons(root) {
   for (const icon of root.querySelectorAll('i[data-lucide]')) setIcon(icon.parentElement, icon.dataset.lucide);
 }
 
-// A landscape browser may already exclude one or both safe-area strips
-// from the page. Only count an exact match; a smaller window alone is not
-// evidence that the browser has cleared a cutout.
-export function browserGutters(displayWidth, layoutWidth, left, right, angle) {
-  const missing = displayWidth - layoutWidth;
+// In native fit the browser has already removed the cutout. In cover mode
+// a smaller window alone is not evidence: browser bars also consume width.
+export function browserGutters(displayWidth, pageWidth, left, right, angle, nativeFit = false) {
+  const missing = displayWidth - pageWidth;
+  if (nativeFit && missing >= left + right - 1) return [left, right];
   const matches = size => size > 0 && Math.abs(missing - size) <= 1;
   if (matches(left + right)) return [left, right];
   if (matches(left) && (!matches(right) || angle === 90)) return [left, 0];
@@ -32,14 +32,23 @@ export function browserGutters(displayWidth, layoutWidth, left, right, angle) {
   return [0, 0];
 }
 
-// The visual viewport can temporarily describe the previous orientation. It
-// may narrow the visible area, but cannot enlarge the layout's hit-test area.
+// Fixed surfaces can paint beyond the document's touchable width. Measure
+// the right margin from the painted edge, not from the smaller client width.
+export function touchBounds(paintWidth, clientWidth, visualWidth, offsetLeft) {
+  const width = Math.min(paintWidth, Math.round(visualWidth));
+  const left = Math.max(0, Math.min(paintWidth - width, Math.round(offsetLeft)));
+  return {left, right: paintWidth - Math.min(clientWidth, left + width)};
+}
+
 export function observeTouchViewport(refresh) {
   const touch = matchMedia('(pointer: coarse)');
   const viewport = window.visualViewport;
   const landscape = matchMedia('(orientation: landscape)');
+  const root = document.documentElement;
+  const surface = document.getElementById('wrap');
   const meta = document.querySelector('meta[name="viewport"]');
-  const chromeIOS = /\bCriOS\//.test(navigator.userAgent);
+  const gameViewport = root.dataset.gameViewport;
+  const menuViewport = meta.content;
   const diagnostics = new URLSearchParams(location.search).get('viewport-debug') === '1'
     ? createViewportReadout() : null;
   let pending = false, last = '', timer;
@@ -51,27 +60,33 @@ export function observeTouchViewport(refresh) {
       diagnostics?.();
       return;
     }
+    const cover = touch.matches && landscape.matches && document.body.classList.contains('playing') &&
+      document.body.dataset.gameInset === 'off';
+    if (gameViewport) {
+      const next = cover ? gameViewport : menuViewport;
+      if (meta.content !== next) meta.content = next;
+    }
     const visible = touch.matches && viewport;
-    const layoutWidth = document.documentElement.clientWidth;
-    const width = visible ? Math.min(layoutWidth, Math.round(visible.width)) : layoutWidth;
+    const paintWidth = surface.clientWidth;
+    const {left, right} = touchBounds(paintWidth, root.clientWidth,
+      visible ? visible.width : paintWidth, visible ? visible.offsetLeft : 0);
     const height = visible ? Math.round(visible.height) : innerHeight;
-    // A stale scroll offset cannot hide an edge when the full axis is visible.
-    const left = visible ? Math.max(0, Math.min(layoutWidth - width, Math.round(visible.offsetLeft))) : 0;
     const top = visible ? Math.max(0, Math.min(innerHeight - height, Math.round(visible.offsetTop))) : 0;
     const style = getComputedStyle(document.body);
     const safe = ['left', 'right', 'top', 'bottom'].map(side => parseFloat(style.getPropertyValue(`--safe-${side}`)));
     const angle = screen.orientation?.angle || window.orientation ||
       ({'landscape-primary': 90, 'landscape-secondary': 270}[screen.orientation?.type] ?? 0);
+    const nativeFit = !!gameViewport && !cover && paintWidth === root.clientWidth;
     const [outsideLeft, outsideRight] = touch.matches && landscape.matches
-      ? browserGutters(Math.max(screen.width, screen.height), layoutWidth, safe[0], safe[1], angle)
+      ? browserGutters(Math.max(screen.width, screen.height), paintWidth, safe[0], safe[1], angle, nativeFit)
       : [0, 0];
     const edges = {
       'outside-left': outsideLeft, 'outside-right': outsideRight,
       'view-left': left, 'view-top': top,
-      'view-right': layoutWidth - width - left, 'view-bottom': Math.max(0, innerHeight - height - top),
+      'view-right': right, 'view-bottom': Math.max(0, innerHeight - height - top),
       'paint-height': height > innerHeight ? height : 0,
     };
-    const key = touch.matches ? [layoutWidth, innerWidth, innerHeight, angle, ...safe, ...Object.values(edges)].join(':') : '';
+    const key = touch.matches ? [paintWidth, root.clientWidth, innerWidth, innerHeight, angle, nativeFit, ...safe, ...Object.values(edges)].join(':') : '';
     if (key === last) return;
     last = key;
     document.body.dataset.viewportAngle = String(angle);
@@ -87,33 +102,19 @@ export function observeTouchViewport(refresh) {
     pending = true;
     requestAnimationFrame(sync);
   }
-  // Some mobile browsers finalize their insets after the last resize event.
-  // Sample for 1.2 s, restarting the bounded sequence on a new transition.
+  // The visual viewport can settle silently, even with unchanged element sizes.
   function settle() {
     clearTimeout(timer);
     if (document.hidden) return;
     schedule();
-    if (!touch.matches) return;
-    function check(delay) {
-      timer = setTimeout(() => {
-        schedule();
-        if (delay < 640) check(delay * 2);
-      }, delay);
-    }
-    check(80);
+    if (touch.matches) timer = setTimeout(schedule, 1200);
   }
-  function restore() {
-    // Chrome on iOS observes viewport meta mutations to update its native
-    // web view. Reannounce cover once per landscape entry, never on resize.
-    if (chromeIOS && touch.matches && landscape.matches && meta?.content.includes('viewport-fit=cover') &&
-        (!viewport || viewport.scale <= 1.01)) {
-      meta.setAttribute('content', meta.content);
-    }
-    settle();
-  }
+  const observer = new ResizeObserver(schedule);
+  observer.observe(root);
+  observer.observe(surface);
   touch.addEventListener('change', settle);
-  landscape.addEventListener('change', restore);
-  window.addEventListener('pageshow', restore);
+  landscape.addEventListener('change', settle);
+  window.addEventListener('pageshow', settle);
   window.addEventListener('pagehide', () => clearTimeout(timer));
   document.addEventListener('visibilitychange', settle);
   window.addEventListener('resize', settle);
@@ -122,7 +123,7 @@ export function observeTouchViewport(refresh) {
   viewport?.addEventListener('resize', settle);
   viewport?.addEventListener('scroll', settle);
   sync();
-  if (document.readyState === 'complete') restore();
+  if (document.readyState === 'complete') settle();
   return settle;
 }
 
@@ -138,7 +139,8 @@ function createViewportReadout() {
     const pair = prefix => ['left', 'right'].map(side => parseFloat(style.getPropertyValue(`--${prefix}-${side}`)) || 0).join('/');
     const menu = document.querySelector('#overlay').getClientRects().length;
     const rect = document.querySelector(menu ? '#start-navigation button' : '#screen').getBoundingClientRect();
-    panel.textContent = `Screen ${screen.width}×${screen.height}  Layout ${document.documentElement.clientWidth}  Window ${innerWidth}\n` +
+    const fit = document.querySelector('meta[name="viewport"]').content.includes('viewport-fit=cover') ? 'cover' : 'auto';
+    panel.textContent = `Screen ${screen.width}×${screen.height}  Layout ${document.documentElement.clientWidth}  Window ${innerWidth}  Fit ${fit}\n` +
       `Visible ${v ? `${Math.round(v.width)} @${Math.round(v.offsetLeft)} ×${v.scale.toFixed(2)}` : 'n/a'}  Safe ${pair('safe')}  Outside ${pair('outside')}\n` +
       `${menu ? 'Gear' : 'Field'} ${Math.round(rect.left)}–${Math.round(rect.right)}  View ${pair('view')} ${menu ? tap : ''}`;
   };

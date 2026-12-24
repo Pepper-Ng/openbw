@@ -3,6 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  // Chrome on iOS reads the initial fit at page load. Start with native
+  // menu bounds and request cover only when entering edge-to-edge play.
+  if (/\bCriOS\//.test(navigator.userAgent) && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) {
+    const viewport = document.querySelector('meta[name="viewport"]');
+    document.documentElement.dataset.gameViewport = viewport.content;
+    viewport.content = viewport.content.replace(', viewport-fit=cover', '');
+  }
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="OpenBW">
@@ -1528,7 +1537,7 @@
             <h4 class="preference-heading">Landscape notch</h4>
             <label>In-game HUD<select data-preference="gameInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
             <label>Menus<select data-preference="menuInset"><option value="off">Screen edge</option><option value="on">Clear notch</option></select></label>
-            <p>Screen edge uses the full width. Command buttons always stay clear of the notch.</p>
+            <p id="notch-hint">Screen edge uses the full width. Command buttons always stay clear of the notch.</p>
             <div id="touch-console-options" hidden>
               <label>Command buttons<select data-preference="consoleButtons"><option value="icons">Classic icons</option><option value="actions">Actions labels</option></select></label>
               <label>Unit portraits<select data-preference="touchPortrait"><option value="hidden">Hidden</option><option value="static">Static icons</option><option value="archive">Animated from game files</option><option value="radio">Animated radio avatars</option></select></label>
